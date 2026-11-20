@@ -1,0 +1,264 @@
+# VaultHub — Complete Local Setup Guide for Team Members
+
+> **Target Scenario:** A team member downloads the VaultHub project as a `.zip` archive and wants to run the full application locally on their Windows laptop with PostgreSQL database persistence and pgAdmin 4 for visual data inspection.
+
+---
+
+## 1. Prerequisites Checklist
+
+Before unzipping or running commands, ensure the following software is installed on the laptop:
+
+| # | Software | Recommended Version | Download Official Link | Purpose |
+|---|----------|---------------------|------------------------|---------|
+| 1 | **Node.js & npm** | v20 LTS or newer (v22 / v24) | [nodejs.org/en/download](https://nodejs.org/en/download) | JavaScript runtime & package manager |
+| 2 | **PostgreSQL** | v15, v16, or v17 | [postgresql.org/download/windows](https://www.postgresql.org/download/windows/) | Local relational database for persistent storage |
+| 3 | **pgAdmin 4** | v8+ | *(Included in PostgreSQL Windows installer)* | GUI to visually inspect tables, rows, & cryptographic fields |
+
+> [!NOTE]
+> Node.js installers automatically include `npm`. No separate installation of npm is required.
+
+> [!IMPORTANT]
+> During the **PostgreSQL Windows installation**, you will be prompted to set a **superuser password** for the `postgres` user.
+> - **Recommended password:** Set it to **`password123`** (this matches the project default in `.env.example`).
+> - If you enter a different password, you must update the `SQL_PASSWORD` variable in your `.env` file accordingly.
+
+---
+
+## 2. Step-by-Step Installation & Setup
+
+### Step 1: Install Node.js
+1. Download the **Node.js LTS (Windows Installer .msi)** from [nodejs.org](https://nodejs.org).
+2. Run the `.msi` file, accept the terms, click **Next** through all default prompts, and click **Finish**.
+3. Open a new **PowerShell** window and verify:
+   ```powershell
+   node --version
+   npm --version
+   ```
+   *Expected output: e.g. `v20.x.x` (or newer) and `10.x.x` (or newer).*
+
+---
+
+### Step 2: Install PostgreSQL & pgAdmin 4
+1. Download the **PostgreSQL Windows x86-64 installer** from [EnterpriseDB (EDB)](https://www.enterprisedb.com/downloads/postgres-postgresql-downloads).
+2. Run the installer:
+   * **Components to Install:** Check **PostgreSQL Server**, **pgAdmin 4**, and **Command Line Tools**.
+   * **Data Directory:** Accept default (`C:\Program Files\PostgreSQL\17\data`).
+   * **Password:** Enter **`password123`** (or your preferred password and note it down).
+   * **Port:** Leave as default **`5432`**.
+   * **Locale:** Leave as default.
+3. Finish the installation. If the **Stack Builder** wizard pops up at the end, simply **Cancel / Uncheck** it—it is not needed.
+4. Verify the PostgreSQL Windows Service is active:
+   * Press `Win + R`, type `services.msc`, press **Enter**.
+   * Locate `postgresql-x64-17` (or similar) and confirm its status is **Running**.
+
+---
+
+### Step 3: Extract the VaultHub Project
+1. Extract the downloaded `VaultHub.zip` to a clean folder on your drive (for example: `C:\software projects\VaultHub` or `C:\Users\<YourUser>\VaultHub`).
+2. Open **PowerShell** and navigate to that project root directory:
+   ```powershell
+   cd "C:\software projects\VaultHub"
+   ```
+
+---
+
+### Step 4: Configure Environment Variables (`.env`)
+The `.env` file holds database credentials and the 256-bit cryptographic master key. Because `.env` is gitignored for security, you will create it from the provided template:
+
+1. In PowerShell inside the project directory, run:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Open `.env` in VS Code, Notepad, or any editor and verify the connection settings:
+   ```env
+   PORT=3000
+   NODE_ENV=development
+   
+   # Unified 256-bit (64-char hex) master encryption key (must match across team for encrypted payloads)
+   VAULT_ENCRYPTION_KEY=8c76050940140320b4c84b06d9358531327453dc8391c7721ccb505c4d971f59
+
+   # Local PostgreSQL Configuration
+   SQL_HOST=localhost
+   SQL_PORT=5432
+   SQL_USER=postgres
+   SQL_PASSWORD=password123
+   SQL_ADMIN_USER=postgres
+   SQL_ADMIN_PASSWORD=password123
+   SQL_DB_NAME=vaulthub_database
+   ```
+   > [!WARNING]
+   > If you configured a PostgreSQL password other than `password123` during Step 2, update `SQL_PASSWORD` and `SQL_ADMIN_PASSWORD` in `.env` to match your chosen password.
+
+---
+
+### Step 5: Install Project Dependencies
+In PowerShell inside the project folder:
+```powershell
+npm install
+```
+This installs all full-stack dependencies (React 19, Vite, Express, Drizzle ORM, `pg`, Lucide icons, Tailwind utilities).
+
+---
+
+### Step 6: Create the PostgreSQL Database (`vaulthub_database`)
+The project requires a database named `vaulthub_database`. You can create it using either **pgAdmin 4** or **PowerShell**:
+
+#### Option A: Using pgAdmin 4 (GUI)
+1. Open **pgAdmin 4** from your Start menu.
+2. In the left panel, expand **Servers** $\to$ click **PostgreSQL 17** (or your version).
+3. Type the PostgreSQL password (`password123`) when prompted.
+4. Right-click **Databases** $\to$ **Create** $\to$ **Database...**
+5. Enter **`vaulthub_database`** as the Database name, ensure Owner is `postgres`, and click **Save**.
+
+#### Option B: Using PowerShell (CLI)
+Run this single command in PowerShell (update the path if your PostgreSQL version differs):
+```powershell
+& "C:\Program Files\PostgreSQL\17\bin\createdb.exe" -U postgres -h localhost vaulthub_database
+```
+Enter your password (`password123`) when prompted.
+
+---
+
+### Step 7: Push Database Schema & Seed Initial Data
+Now push the table schema defined in `src/db/schema.ts` into PostgreSQL, then seed the demo accounts and encrypted documents:
+
+1. **Push Table Schema:**
+   ```powershell
+   npx drizzle-kit push --config=src/db/drizzle.config.ts
+   ```
+   *Expected output: Tables `users`, `vault_documents`, and `activity_logs` are created.*
+
+2. **Seed Initial Student Accounts & Encrypted Records:**
+   ```powershell
+   npm run db:seed
+   ```
+   *Expected output: Success log confirming demo users, PBKDF2 hashes, sample documents, and audit logs seeded.*
+
+3. **Verify Database Content via Terminal:**
+   ```powershell
+   npm run db:users
+   ```
+   *Expected output: A clean console table showing seeded student accounts with their 64-char PBKDF2 password hashes and 128-bit salts.*
+
+---
+
+### Step 8: Start the Local Development Server
+Launch the unified full-stack server (Express API + React 19 Vite frontend on port 3000):
+```powershell
+npm run dev
+```
+
+You will see:
+```text
+VaultHub full-stack server running at http://0.0.0.0:3000
+Cloud SQL detected! Running initial database seed check...
+[Seed] Encrypted documents verified and synchronized with unified AES-256-GCM.
+```
+
+Open your browser and navigate to:
+👉 **[http://localhost:3000](http://localhost:3000)**
+
+---
+
+## 3. Demo Login Credentials
+
+Once on the sign-in page, you can sign in using either account:
+
+| Student Name | Student ID (Username) | Email | Password |
+|:---|:---|:---|:---|
+| **Neil Mayo Tormis** | `2023-01894-MN` | `tormisneilmayo@gmail.com` | `Password123!` |
+| **Sophia Elena Rivera** | `2024-00431-CS` | `sophia.rivera@univ.edu` | `Password123!` |
+
+*(Tip: You can also click the **"Quick Demo Login"** button on the sign-in card to instantly authenticate as Neil Mayo Tormis).*
+
+---
+
+## 4. How to Connect pgAdmin 4 to View Stored Data
+
+pgAdmin 4 gives team members a graphical interface to prove data is encrypted and persistent in PostgreSQL.
+
+### Step 1: Open pgAdmin 4 and Connect
+1. Launch **pgAdmin 4** from the Windows Start menu.
+2. If prompted, set a master password for pgAdmin (this can be anything you choose).
+3. In the left browser tree, expand:
+   `Servers` $\to$ **`PostgreSQL 17`** (enter `password123` to connect).
+
+### Step 2: Browse the Tables
+Expand the tree further:
+```
+Servers
+  └── PostgreSQL 17
+        └── Databases
+              └── vaulthub_database
+                    └── Schemas
+                          └── public
+                                └── Tables
+```
+
+You will see the three core tables:
+* **`users`** — Student profiles, degree programs, storage quotas, and salted PBKDF2 password hashes.
+* **`vault_documents`** — Real AES-256-GCM encrypted base64 ciphertext, 96-bit IVs (nonces), 128-bit MAC tags, and SHA-256 fingerprints.
+* **`activity_logs`** — Complete security audit trail of all login events, file uploads, tamper tests, and downloads.
+
+### Step 3: View Table Rows
+* **Right-click** any table (e.g. `vault_documents`) $\to$ hover over **View/Edit Data** $\to$ click **All Rows**.
+* The data viewer grid will open on the right showing all live rows.
+
+### Step 4: Run SQL Queries in pgAdmin
+1. Click on **`vaulthub_database`** in the left tree.
+2. Click **Tools** in the top navigation bar $\to$ select **Query Tool** (or press the lightning bolt icon).
+3. Copy, paste, and run any of the following queries by pressing **`F5`**:
+
+```sql
+-- 1. Inspect Student Accounts & Salted PBKDF2 Password Hashes
+SELECT id, student_id, full_name, email,
+       substring(password_hash from 1 for 32) || '...' AS password_hash_preview,
+       password_salt, degree_program 
+FROM users;
+
+-- 2. Inspect Encrypted Files, Nonces (IV), MAC Tags, and Base64 Ciphertext
+SELECT id, title, category, file_size_bytes, checksum_sha256,
+       encryption_iv_hex AS nonce_iv_12b,
+       encryption_tag_hex AS mac_tag_16b,
+       substring(ciphertext_base64 from 1 for 40) || '...' AS ciphertext_preview 
+FROM vault_documents;
+
+-- 3. Inspect Live Audit Trail
+SELECT id, action, details, ip_address, client_device, status, timestamp 
+FROM activity_logs 
+ORDER BY created_at DESC 
+LIMIT 10;
+```
+
+---
+
+## 5. Built-in Terminal Helper Commands
+
+For quick verification without opening pgAdmin, run these commands directly from PowerShell in the project directory:
+
+| Objective | Command | What It Displays |
+| :--- | :--- | :--- |
+| **Inspect Stored Student Accounts** | `npm run db:users` | Table of student IDs, emails, PBKDF2 password hashes, and unique 128-bit salts. |
+| **Inspect Encrypted Documents** | `npm run db:documents` | Table of document titles, SHA-256 checksums, 12-byte IVs, 16-byte MAC tags, and ciphertext previews. |
+| **Run Any Arbitrary SQL Query** | `npm run db:query "SELECT * FROM activity_logs LIMIT 5;"` | Executes any custom SQL statement against PostgreSQL and formats the output. |
+| **Reset / Re-seed Database** | `npm run db:seed` | Re-seeds sample demo student accounts and encrypted files. |
+
+---
+
+## 6. Troubleshooting Common Issues
+
+| Issue / Error | Root Cause | Solution |
+| :--- | :--- | :--- |
+| **`password authentication failed for user "postgres"`** | The password in `.env` does not match the password entered during PostgreSQL installation. | Open `.env` and update `SQL_PASSWORD=your_actual_password` and `SQL_ADMIN_PASSWORD=your_actual_password`. |
+| **`relation "users" does not exist`** | The database schema has not been pushed to PostgreSQL yet. | Run `npx drizzle-kit push --config=src/db/drizzle.config.ts`. |
+| **`database "vaulthub_database" does not exist`** | The database was not created in PostgreSQL. | Open pgAdmin 4 or run the `createdb` command from Step 6 to create `vaulthub_database`. |
+| **`Port 3000 is already in use`** | Another application or previous node process is using port 3000. | Open `.env`, set `PORT=3001`, restart `npm run dev`, and visit `http://localhost:3001`. |
+| **`psql / createdb is not recognized`** | PostgreSQL `bin` directory is not yet in the system `PATH`. | Use the full path `& "C:\Program Files\PostgreSQL\17\bin\createdb.exe"` or create the database using pgAdmin 4. |
+| **Node / npm command not found** | Node.js was just installed but the terminal session was opened beforehand. | Close PowerShell and open a fresh PowerShell window so updated system `PATH` variables take effect. |
+
+---
+
+## 7. Next Steps: Manual Testing & Presentation
+
+Once your server is running and connected to PostgreSQL, proceed to:
+👉 **[`MANUAL_TESTING_GUIDE.md`](file:///c:/software%20projects/VaultHub/MANUAL_TESTING_GUIDE.md)** for the complete evaluation guide, cryptographic test procedures, and live defense walkthrough.
