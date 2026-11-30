@@ -8,13 +8,15 @@ import {
   CheckCircle2, 
   Trash2
 } from 'lucide-react';
-import { VaultDocument, DocumentCategory } from '../types';
+import { VaultDocument, DocumentCategory, SubscriptionPlanCode } from '../types';
 import { formatBytes } from '../utils/formatters';
 
 interface StorageGaugeProps {
   documents: VaultDocument[];
   totalQuotaBytes: number;
+  planCode?: SubscriptionPlanCode;
   onUploadClick?: () => void;
+  onUpgradeClick?: () => void;
   onViewDocument: (doc: VaultDocument) => void;
   onDeleteDocument: (doc: VaultDocument) => void;
 }
@@ -22,13 +24,23 @@ interface StorageGaugeProps {
 export const StorageGauge: React.FC<StorageGaugeProps> = ({
   documents,
   totalQuotaBytes,
-  onUploadClick,
+  planCode,
+  onUpgradeClick,
   onViewDocument,
   onDeleteDocument,
 }) => {
   const usedBytes = documents.reduce((sum, doc) => sum + doc.fileSizeBytes, 0);
-  const percentage = Math.min(100, Math.round((usedBytes / totalQuotaBytes) * 100 * 10) / 10);
+  const percentage =
+    totalQuotaBytes > 0
+      ? Math.min(100, Math.round((usedBytes / totalQuotaBytes) * 100 * 10) / 10)
+      : 0;
   const freeBytes = Math.max(0, totalQuotaBytes - usedBytes);
+  const planLabel =
+    planCode === 'pro' || totalQuotaBytes >= 5 * 1024 * 1024 * 1024
+      ? 'Pro Academic Plan (5 GB)'
+      : planCode === 'standard' || totalQuotaBytes >= 2 * 1024 * 1024 * 1024
+        ? 'Standard Student Plan (2 GB)'
+        : 'Free Student Plan (500 MB)';
 
   // Group by category
   const categories: {
@@ -98,8 +110,8 @@ export const StorageGauge: React.FC<StorageGaugeProps> = ({
               <h2 className="text-lg font-bold text-slate-900">
                 Vault Storage Allocation
               </h2>
-              <span className="text-xs bg-slate-100 text-slate-600 font-medium px-2 py-0.5 rounded-full">
-                Phase 1 Student Plan
+              <span className="text-xs bg-indigo-50 text-indigo-700 border border-indigo-200/70 font-medium px-2.5 py-0.5 rounded-full">
+                {planLabel}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
@@ -109,7 +121,8 @@ export const StorageGauge: React.FC<StorageGaugeProps> = ({
 
           <button
             type="button"
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors self-start sm:self-auto shadow-xs"
+            onClick={onUpgradeClick}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors self-start sm:self-auto shadow-xs cursor-pointer"
           >
             <HardDrive className="w-4 h-4" />
             <span>Get More Storage</span>
@@ -188,7 +201,8 @@ export const StorageGauge: React.FC<StorageGaugeProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {largestFiles.map((doc) => {
-                const share = ((doc.fileSizeBytes / usedBytes) * 100).toFixed(1);
+                const share =
+                  usedBytes > 0 ? ((doc.fileSizeBytes / usedBytes) * 100).toFixed(1) : '0.0';
                 return (
                   <tr key={doc.id} className="hover:bg-slate-50 transition-colors">
                     <td className="py-3 px-4">

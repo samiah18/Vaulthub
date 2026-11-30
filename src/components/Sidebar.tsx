@@ -182,17 +182,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </button>
                 );
               })}
-              <button
-                    onClick={() => handleNavClick('helloworld')}
-
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
-                      currentView === 'helloworld'
-                        ? 'bg-indigo-50 text-indigo-700 font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                    }`}
-                    >
-                      Hello World
-                  </button>
             </div>
           </div>
 
@@ -214,6 +203,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <HardDrive className="w-4 h-4 text-slate-500" />
                   <span>Storage Overview</span>
                 </div>
+              </button>
+
+              <button
+                onClick={() => handleNavClick('subscription')}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  currentView === 'subscription'
+                    ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <CreditCard className="w-4 h-4 text-indigo-600" />
+                  <span>Subscription & Plans</span>
+                </div>
+                <span className="text-[10px] bg-indigo-50 text-indigo-700 font-semibold px-1.5 py-0.5 rounded uppercase">
+                  {user?.planCode || 'free'}
+                </span>
               </button>
 
               <button

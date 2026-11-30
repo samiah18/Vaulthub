@@ -2,8 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { 
   Clock, 
   Search, 
-  Download, 
   ShieldCheck, 
+  ShieldAlert,
   LogIn, 
   LogOut, 
   Upload, 
@@ -11,9 +11,13 @@ import {
   Unlock, 
   Trash2,
   FileSpreadsheet,
-  CheckCircle2,
   Globe,
-  Monitor
+  Monitor,
+  CreditCard,
+  Sparkles,
+  UserPlus,
+  UserCog,
+  Eye
 } from 'lucide-react';
 import { ActivityLog, ActivityAction } from '../types';
 import { formatDateTime } from '../utils/formatters';
@@ -22,13 +26,49 @@ interface ActivityLogViewProps {
   logs: ActivityLog[];
 }
 
+type FilterGroup =
+  | 'ALL'
+  | 'DOCUMENT_UPLOAD'
+  | 'DOWNLOADS_VIEWS'
+  | 'AUTH'
+  | 'SUBSCRIPTIONS'
+  | 'DOCUMENT_DELETE';
+
 export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
-  const [selectedAction, setSelectedAction] = useState<ActivityAction | 'ALL'>('ALL');
+  const [selectedAction, setSelectedAction] = useState<FilterGroup>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredLogs = useMemo(() => {
     return logs.filter((log) => {
-      if (selectedAction !== 'ALL' && log.action !== selectedAction) return false;
+      if (selectedAction === 'DOCUMENT_UPLOAD' && log.action !== 'DOCUMENT_UPLOAD') return false;
+      if (
+        selectedAction === 'DOWNLOADS_VIEWS' &&
+        !['DOCUMENT_DOWNLOAD', 'DOCUMENT_PREVIEW', 'DOCUMENT_DECRYPT'].includes(log.action)
+      ) {
+        return false;
+      }
+      if (
+        selectedAction === 'AUTH' &&
+        ![
+          'USER_LOGIN',
+          'USER_LOGOUT',
+          'USER_REGISTER',
+          'LOGIN_FAILED',
+          'PROFILE_UPDATE',
+          'PASSWORD_RESET_REQUESTED',
+          'PASSWORD_RESET_COMPLETED',
+        ].includes(log.action)
+      ) {
+        return false;
+      }
+      if (
+        selectedAction === 'SUBSCRIPTIONS' &&
+        !['PAYMENT_INITIATED', 'PAYMENT_SUCCESS', 'PAYMENT_FAILED', 'SUBSCRIPTION_UPGRADE'].includes(log.action)
+      ) {
+        return false;
+      }
+      if (selectedAction === 'DOCUMENT_DELETE' && log.action !== 'DOCUMENT_DELETE') return false;
+
       const q = searchQuery.toLowerCase().trim();
       if (!q) return true;
       return (
@@ -64,6 +104,12 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
 
   const getActionDetails = (action: ActivityAction) => {
     switch (action) {
+      case 'USER_REGISTER':
+        return {
+          icon: <UserPlus className="w-4 h-4 text-emerald-600" />,
+          label: 'Account Registered',
+          bg: 'bg-emerald-50 border-emerald-100',
+        };
       case 'USER_LOGIN':
         return {
           icon: <LogIn className="w-4 h-4 text-indigo-600" />,
@@ -75,6 +121,30 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
           icon: <LogOut className="w-4 h-4 text-slate-500" />,
           label: 'Account Sign Out',
           bg: 'bg-slate-50 border-slate-200',
+        };
+      case 'LOGIN_FAILED':
+        return {
+          icon: <ShieldAlert className="w-4 h-4 text-rose-600" />,
+          label: 'Failed Sign-In Attempt',
+          bg: 'bg-rose-50 border-rose-200',
+        };
+      case 'PROFILE_UPDATE':
+        return {
+          icon: <UserCog className="w-4 h-4 text-indigo-600" />,
+          label: 'Profile Updated',
+          bg: 'bg-indigo-50 border-indigo-100',
+        };
+      case 'PASSWORD_RESET_REQUESTED':
+        return {
+          icon: <ShieldAlert className="w-4 h-4 text-amber-600" />,
+          label: 'Password Reset Requested',
+          bg: 'bg-amber-50 border-amber-200',
+        };
+      case 'PASSWORD_RESET_COMPLETED':
+        return {
+          icon: <ShieldCheck className="w-4 h-4 text-emerald-600" />,
+          label: 'Password Reset Completed',
+          bg: 'bg-emerald-50 border-emerald-100',
         };
       case 'DOCUMENT_UPLOAD':
         return {
@@ -88,10 +158,16 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
           label: 'Document Downloaded',
           bg: 'bg-sky-50 border-sky-100',
         };
+      case 'DOCUMENT_PREVIEW':
+        return {
+          icon: <Eye className="w-4 h-4 text-amber-600" />,
+          label: 'Document Previewed',
+          bg: 'bg-amber-50 border-amber-100',
+        };
       case 'DOCUMENT_DECRYPT':
         return {
           icon: <Unlock className="w-4 h-4 text-amber-600" />,
-          label: 'Document Viewed',
+          label: 'Document Decrypted',
           bg: 'bg-amber-50 border-amber-100',
         };
       case 'DOCUMENT_DELETE':
@@ -99,6 +175,30 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
           icon: <Trash2 className="w-4 h-4 text-rose-600" />,
           label: 'Document Removed',
           bg: 'bg-rose-50 border-rose-100',
+        };
+      case 'PAYMENT_INITIATED':
+        return {
+          icon: <CreditCard className="w-4 h-4 text-indigo-600" />,
+          label: 'Payment Checkout Initiated',
+          bg: 'bg-indigo-50 border-indigo-100',
+        };
+      case 'PAYMENT_SUCCESS':
+        return {
+          icon: <CreditCard className="w-4 h-4 text-emerald-600" />,
+          label: 'Payment Confirmed',
+          bg: 'bg-emerald-50 border-emerald-100',
+        };
+      case 'PAYMENT_FAILED':
+        return {
+          icon: <ShieldAlert className="w-4 h-4 text-rose-600" />,
+          label: 'Payment Cancelled / Failed',
+          bg: 'bg-rose-50 border-rose-100',
+        };
+      case 'SUBSCRIPTION_UPGRADE':
+        return {
+          icon: <Sparkles className="w-4 h-4 text-indigo-600" />,
+          label: 'Storage Plan Upgraded',
+          bg: 'bg-indigo-50 border-indigo-200',
         };
       default:
         return {
@@ -140,8 +240,9 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
             [
               { label: 'All Activity', value: 'ALL' },
               { label: 'Uploads', value: 'DOCUMENT_UPLOAD' },
-              { label: 'Downloads & Views', value: 'DOCUMENT_DOWNLOAD' },
-              { label: 'Sign Ins', value: 'USER_LOGIN' },
+              { label: 'Downloads & Views', value: 'DOWNLOADS_VIEWS' },
+              { label: 'Auth & Account', value: 'AUTH' },
+              { label: 'Subscriptions & Payments', value: 'SUBSCRIPTIONS' },
               { label: 'Deletions', value: 'DOCUMENT_DELETE' },
             ] as const
           ).map((tab) => {
@@ -221,10 +322,17 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
                         <span className="truncate max-w-xs">{log.clientDevice}</span>
                       </span>
                       <span>·</span>
-                      <span className="text-emerald-700 font-medium font-sans flex items-center gap-1">
-                        <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                        <span>Verified</span>
-                      </span>
+                      {log.status === 'FLAGGED' ? (
+                        <span className="text-rose-700 font-medium font-sans flex items-center gap-1">
+                          <ShieldAlert className="w-3 h-3 text-rose-600" />
+                          <span>Flagged</span>
+                        </span>
+                      ) : (
+                        <span className="text-emerald-700 font-medium font-sans flex items-center gap-1">
+                          <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                          <span>Verified</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

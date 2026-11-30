@@ -5,6 +5,58 @@ export type DocumentCategory =
   | 'Identification Cards'
   | 'Clearances';
 
+export type SubscriptionPlanCode = 'free' | 'standard' | 'pro';
+
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
+
+export interface SubscriptionPlan {
+  code: SubscriptionPlanCode;
+  name: string;
+  description: string;
+  storageQuotaBytes: number;
+  priceCentavos: number;
+  currency: 'PHP';
+  billingCycle: 'one-time' | 'monthly';
+  features: string[];
+  isPopular?: boolean;
+}
+
+export interface UserSubscription {
+  planCode: SubscriptionPlanCode;
+  planName: string;
+  storageQuotaBytes: number;
+  status: 'ACTIVE' | 'CANCELLED' | 'EXPIRED';
+  startedAt: string;
+  expiresAt?: string | null;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  referenceNumber: string;
+  planCode: SubscriptionPlanCode;
+  planName: string;
+  amountCentavos: number;
+  currency: string;
+  status: PaymentStatus;
+  paymentMethod?: string | null;
+  xenditSessionId?: string | null;
+  xenditPaymentId?: string | null;
+  xenditPaymentRequestId?: string | null;
+  checkoutUrl?: string | null;
+  expiresAt?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+}
+
+export interface StorageSummary {
+  usedBytes: number;
+  quotaBytes: number;
+  availableBytes: number;
+  percentUsed: number;
+  planCode: SubscriptionPlanCode;
+  planName: string;
+}
+
 export interface VaultDocument {
   id: string;
   title: string;
@@ -25,13 +77,22 @@ export interface VaultDocument {
 }
 
 export type ActivityAction = 
+  | 'USER_REGISTER'
   | 'USER_LOGIN'
   | 'USER_LOGOUT'
+  | 'LOGIN_FAILED'
+  | 'PROFILE_UPDATE'
+  | 'PASSWORD_RESET_REQUESTED'
+  | 'PASSWORD_RESET_COMPLETED'
   | 'DOCUMENT_UPLOAD'
   | 'DOCUMENT_DOWNLOAD'
   | 'DOCUMENT_DECRYPT'
   | 'DOCUMENT_DELETE'
-  | 'DOCUMENT_PREVIEW';
+  | 'DOCUMENT_PREVIEW'
+  | 'PAYMENT_INITIATED'
+  | 'PAYMENT_SUCCESS'
+  | 'PAYMENT_FAILED'
+  | 'SUBSCRIPTION_UPGRADE';
 
 export interface ActivityLog {
   id: string;
@@ -52,7 +113,8 @@ export interface StudentUser {
   email: string;
   degreeProgram: string;
   academicYear: string;
-  storageQuotaBytes: number; // e.g. 500 * 1024 * 1024 (500 MB)
+  storageQuotaBytes: number; // e.g. 500 MB (524,288,000), 2 GB, or 5 GB
+  planCode?: SubscriptionPlanCode;
   avatarInitials: string;
 }
 

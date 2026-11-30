@@ -73,9 +73,16 @@ The `.env` file holds database credentials and the 256-bit cryptographic master 
    ```env
    PORT=3000
    NODE_ENV=development
+   APP_BASE_URL=http://localhost:3000
    
    # Unified 256-bit (64-char hex) master encryption key (must match across team for encrypted payloads)
    VAULT_ENCRYPTION_KEY=8c76050940140320b4c84b06d9358531327453dc8391c7721ccb505c4d971f59
+
+   # Official Xendit Payment Gateway (Test Mode)
+   XENDIT_SECRET_KEY=xnd_development_your_xendit_secret_api_key_here
+   XENDIT_WEBHOOK_TOKEN=your_xendit_webhook_verification_token_here
+   # Optional: omit to let Xendit display all eligible channels enabled on your account
+   # XENDIT_ALLOWED_PAYMENT_CHANNELS=CARDS,GCASH,PAYMAYA
 
    # Local PostgreSQL Configuration
    SQL_HOST=localhost
@@ -85,6 +92,10 @@ The `.env` file holds database credentials and the 256-bit cryptographic master 
    SQL_ADMIN_USER=postgres
    SQL_ADMIN_PASSWORD=password123
    SQL_DB_NAME=vaulthub_database
+
+   # Demo seed passwords (used by npm run db:seed)
+   VAULTHUB_NEIL_DEMO_PASSWORD=Password123!
+   VAULTHUB_SOPHIA_DEMO_PASSWORD=Password123!
    ```
    > [!WARNING]
    > If you configured a PostgreSQL password other than `password123` during Step 2, update `SQL_PASSWORD` and `SQL_ADMIN_PASSWORD` in `.env` to match your chosen password.
@@ -160,16 +171,12 @@ Open your browser and navigate to:
 
 ---
 
-## 3. Demo Login Credentials
+## 3. Getting Started (Clean-Slate Registration)
 
-Once on the sign-in page, you can sign in using either account:
-
-| Student Name | Student ID (Username) | Email | Password |
-|:---|:---|:---|:---|
-| **Neil Mayo Tormis** | `2023-01894-MN` | `tormisneilmayo@gmail.com` | `Password123!` |
-| **Sophia Elena Rivera** | `2024-00431-CS` | `sophia.rivera@univ.edu` | `Password123!` |
-
-*(Tip: You can also click the **"Quick Demo Login"** button on the sign-in card to instantly authenticate as Neil Mayo Tormis).*
+VaultHub starts with a clean database (with the 3 subscription plans pre-configured: Free 500 MB, Standard 2 GB, and Pro 5 GB):
+1. Open **`http://localhost:3000`** in your browser.
+2. Click **Create new account** to register your student profile (hashed with PBKDF2-HMAC-SHA256, 600,000 iterations).
+3. Upload your own academic documents (PDF, PNG, JPG, DOC, DOCX, TXT) and test encryption, preview, download, deletion, and Xendit Test Mode storage upgrades.
 
 ---
 
@@ -195,10 +202,13 @@ Servers
                                 └── Tables
 ```
 
-You will see the three core tables:
-* **`users`** — Student profiles, degree programs, storage quotas, and salted PBKDF2 password hashes.
+You will see six core tables:
+* **`users`** — Student profiles, degree programs, `bigint` storage quotas, active `plan_code`, and salted PBKDF2-HMAC-SHA256 (600,000 iterations) password hashes.
 * **`vault_documents`** — Real AES-256-GCM encrypted base64 ciphertext, 96-bit IVs (nonces), 128-bit MAC tags, and SHA-256 fingerprints.
-* **`activity_logs`** — Complete security audit trail of all login events, file uploads, tamper tests, and downloads.
+* **`activity_logs`** — Complete security audit trail of all logins, failed logins, uploads, previews, downloads, deletions, and subscription upgrades.
+* **`subscription_plans`** — Predefined storage tiers: Free (500 MB — ₱0), Standard (2 GB — ₱99), and Pro (5 GB — ₱199).
+* **`user_subscriptions`** — Active storage plan per student.
+* **`payment_transactions`** — Recorded Xendit Payment Sessions, payment IDs, amounts, and statuses.
 
 ### Step 3: View Table Rows
 * **Right-click** any table (e.g. `vault_documents`) $\to$ hover over **View/Edit Data** $\to$ click **All Rows**.
@@ -261,4 +271,4 @@ For quick verification without opening pgAdmin, run these commands directly from
 ## 7. Next Steps: Manual Testing & Presentation
 
 Once your server is running and connected to PostgreSQL, proceed to:
-👉 **[`MANUAL_TESTING_GUIDE.md`](file:///c:/software%20projects/VaultHub/MANUAL_TESTING_GUIDE.md)** for the complete evaluation guide, cryptographic test procedures, and live defense walkthrough.
+👉 **[`MANUAL_TESTING_GUIDE.md`](./MANUAL_TESTING_GUIDE.md)** for the complete evaluation guide, cryptographic test procedures, and live defense walkthrough.

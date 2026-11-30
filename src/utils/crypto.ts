@@ -1,4 +1,3 @@
-
 import crypto from 'crypto';
 
 // =============================================================================
@@ -20,7 +19,6 @@ export const MASTER_KEY = crypto.scryptSync(
   'vaulthub-fixed-salt-kdf-2026',
   32
 );
-
 
 // =============================================================================
 // Cryptographic Hashing (SHA-256 for Document Integrity)
@@ -81,8 +79,13 @@ export function decryptDocument(
 }
 
 // =============================================================================
-// Password Hashing (PBKDF2-SHA256 with Unique Salt)
+// Password Hashing (PBKDF2-HMAC-SHA256 — 600,000 iterations per OWASP 2023+)
 // =============================================================================
+
+export const PBKDF2_ITERATIONS = 600_000;
+export const LEGACY_PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_KEYLEN = 32;
+const PBKDF2_PREFIX = 'pbkdf2_sha256';
 
 export interface HashedPasswordResult {
   hashHex: string;
@@ -91,30 +94,69 @@ export interface HashedPasswordResult {
 
 export function hashPassword(
   password: string,
-  saltHex?: string
+  saltHex?: string,
+  iterations: number = PBKDF2_ITERATIONS
 ): HashedPasswordResult {
   const salt = saltHex ? Buffer.from(saltHex, 'hex') : crypto.randomBytes(16);
-  // PBKDF2 with 100,000 iterations of SHA-256 (NIST standard)
-  const derivedKey = crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256');
+  const derivedKey = crypto.pbkdf2Sync(
+    password,
+    salt,
+    iterations,
+    PBKDF2_KEYLEN,
+    'sha256'
+  );
 
   return {
-    hashHex: derivedKey.toString('hex'),
+    hashHex: `${PBKDF2_PREFIX}$${iterations}$${derivedKey.toString('hex')}`,
     saltHex: salt.toString('hex'),
   };
 }
 
+export function needsPasswordRehash(storedHash: string): boolean {
+  if (!storedHash.startsWith(`${PBKDF2_PREFIX}$`)) {
+    return true;
+  }
+  const parts = storedHash.split('$');
+  if (parts.length !== 3) return true;
+  const iterations = Number(parts[1]);
+  return !Number.isFinite(iterations) || iterations < PBKDF2_ITERATIONS;
+}
+
 export function verifyPassword(
   password: string,
-  storedHashHex: string,
+  storedHash: string,
   storedSaltHex: string
 ): boolean {
   try {
-    const { hashHex } = hashPassword(password, storedSaltHex);
-    // Constant-time buffer comparison to prevent timing side-channel attacks
-    return crypto.timingSafeEqual(
-      Buffer.from(hashHex, 'hex'),
-      Buffer.from(storedHashHex, 'hex')
+    if (!storedHash || !storedSaltHex) return false;
+
+    let iterations = LEGACY_PBKDF2_ITERATIONS;
+    let expectedDigestHex = storedHash;
+
+    if (storedHash.startsWith(`${PBKDF2_PREFIX}$`)) {
+      const parts = storedHash.split('$');
+      if (parts.length !== 3) return false;
+      iterations = Number(parts[1]);
+      expectedDigestHex = parts[2];
+      if (!Number.isInteger(iterations) || iterations <= 0) return false;
+    }
+
+    const salt = Buffer.from(storedSaltHex, 'hex');
+    const derivedKey = crypto.pbkdf2Sync(
+      password,
+      salt,
+      iterations,
+      PBKDF2_KEYLEN,
+      'sha256'
     );
+    const expectedBuf = Buffer.from(expectedDigestHex, 'hex');
+
+    if (derivedKey.length !== expectedBuf.length) {
+      return false;
+    }
+
+    // Constant-time buffer comparison to prevent timing side-channel attacks
+    return crypto.timingSafeEqual(derivedKey, expectedBuf);
   } catch {
     return false;
   }

@@ -1,8 +1,8 @@
 /**
  * VaultHub Authentication API Service
  *
- * Provides typed methods for user registration, session login (Argon2id),
- * logout, and profile management against the Django backend.
+ * Provides typed methods for user registration, session login (PBKDF2-HMAC-SHA256, 600,000 iterations),
+ * logout, and profile management against the Express backend.
  */
 
 import { apiClient } from './client';
@@ -78,5 +78,25 @@ export const authApi = {
    */
   async deleteAccount(): Promise<void> {
     await apiClient.delete('/auth/me/');
+  },
+
+  /**
+   * Request a single-use password reset link by email or Student ID.
+   */
+  async forgotPassword(emailOrStudentId: string): Promise<{ detail: string }> {
+    return apiClient.post<{ detail: string }>('/auth/forgot-password/', {
+      emailOrStudentId,
+    });
+  },
+
+  /**
+   * Complete password reset using a valid single-use reset token.
+   */
+  async resetPassword(payload: {
+    token: string;
+    newPassword: string;
+    confirmPassword: string;
+  }): Promise<{ detail: string }> {
+    return apiClient.post<{ detail: string }>('/auth/reset-password/', payload);
   },
 };

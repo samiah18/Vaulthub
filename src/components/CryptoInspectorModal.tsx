@@ -40,9 +40,16 @@ export const CryptoInspectorModal: React.FC<CryptoInspectorModalProps> = ({
   useEffect(() => {
     if (isOpen && doc) {
       setIsLoading(true);
+      setIntegrityStatus('checking');
       documentsApi.getCryptoDetails(doc.id)
-        .then((res) => setDetails(res))
-        .catch((err) => console.error('Failed to load crypto details:', err))
+        .then((res) => {
+          setDetails(res);
+          setIntegrityStatus(res.isIntegrityVerified === true ? 'verified' : 'failed');
+        })
+        .catch((err) => {
+          console.error('Failed to load crypto details:', err);
+          setIntegrityStatus(null);
+        })
         .finally(() => setIsLoading(false));
     }
   }, [isOpen, doc]);

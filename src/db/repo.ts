@@ -1,5 +1,7 @@
-import { eq, desc, and } from 'drizzle-orm';
+import { eq, desc, and, ne, isNull, sql } from 'drizzle-orm';
 import { getDb, isCloudSqlConfigured, schema } from './index.ts';
+import { SUBSCRIPTION_PLANS } from '../services/xendit.ts';
+import { PaymentStatus, SubscriptionPlanCode } from '../types.ts';
 
 export interface DbUser {
   id: number;
@@ -12,6 +14,7 @@ export interface DbUser {
   degreeProgram: string;
   academicYear: string;
   storageQuotaBytes: number;
+  planCode: string;
   avatarInitials: string;
   createdAt: Date | null;
 }
@@ -54,6 +57,24 @@ export interface DbActivityLog {
   createdAt: Date | null;
 }
 
+export interface DbPaymentTransaction {
+  id: string;
+  userId: number;
+  planCode: string;
+  referenceNumber: string;
+  xenditSessionId: string | null;
+  xenditPaymentId: string | null;
+  xenditPaymentRequestId: string | null;
+  amountCentavos: number;
+  currency: string;
+  paymentMethod: string | null;
+  status: string;
+  checkoutUrl: string | null;
+  expiresAt: string | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
 export const dbRepo = {
   async findUserByLogin(login: string): Promise<DbUser | null> {
     if (!isCloudSqlConfigured()) return null;
@@ -79,7 +100,7 @@ export const dbRepo = {
   },
 
   async findUserById(id: number): Promise<DbUser | null> {
-    if (!isCloudSqlConfigured()) return null;
+    if (!isCloudSqlConfigured() || !Number.isInteger(id)) return null;
     try {
       const db = getDb();
       const rows = await db.select().from(schema.users).where(eq(schema.users.id, id));
@@ -100,6 +121,7 @@ export const dbRepo = {
     degreeProgram: string;
     academicYear: string;
     storageQuotaBytes?: number;
+    planCode?: SubscriptionPlanCode;
     avatarInitials: string;
   }): Promise<DbUser> {
     const db = getDb();
@@ -116,6 +138,7 @@ export const dbRepo = {
           degreeProgram: data.degreeProgram,
           academicYear: data.academicYear,
           storageQuotaBytes: data.storageQuotaBytes || 524288000,
+          planCode: data.planCode || 'free',
           avatarInitials: data.avatarInitials,
         })
         .returning();
@@ -137,6 +160,8 @@ export const dbRepo = {
       avatarInitials: string;
       passwordHash: string;
       passwordSalt: string;
+      storageQuotaBytes: number;
+      planCode: string;
     }>
   ): Promise<DbUser | null> {
     const db = getDb();
@@ -150,6 +175,20 @@ export const dbRepo = {
     } catch (error) {
       console.error('Error updating user in Cloud SQL:', error);
       throw new Error('Failed to update user in database.', { cause: error });
+    }
+  },
+
+  async deleteUser(id: number): Promise<boolean> {
+    const db = getDb();
+    try {
+      const deleted = await db
+        .delete(schema.users)
+        .where(eq(schema.users.id, id))
+        .returning();
+      return deleted.length > 0;
+    } catch (error) {
+      console.error('Error deleting user in Cloud SQL:', error);
+      throw new Error('Failed to delete user from database.', { cause: error });
     }
   },
 
@@ -168,32 +207,42 @@ export const dbRepo = {
     }
   },
 
-  
-async getDocumentById(
-  id: string,
-  userId: number
-): Promise<DbVaultDocument | null> {
-  if (!isCloudSqlConfigured()) return null;
+  async getTotalStorageUsedByUserId(userId: number): Promise<number> {
+    if (!isCloudSqlConfigured()) return 0;
+    try {
+      const db = getDb();
+      const rows = await db
+        .select({
+          total: sql<number>`COALESCE(SUM(${schema.vaultDocuments.fileSizeBytes}), 0)::bigint`,
+        })
+        .from(schema.vaultDocuments)
+        .where(eq(schema.vaultDocuments.userId, userId));
+      return Number(rows[0]?.total || 0);
+    } catch (error) {
+      console.error('Error calculating storage usage:', error);
+      throw new Error('Failed to calculate storage usage.', { cause: error });
+    }
+  },
 
-  try {
-    const db = getDb();
-    const rows = await db
-      .select()
-      .from(schema.vaultDocuments)
-      .where(
-        and(
-          eq(schema.vaultDocuments.id, id),
-          eq(schema.vaultDocuments.userId, userId)
-        )
-      );
-
-    return rows[0] || null;
-  } catch (error) {
-    console.error('Error fetching document by id:', error);
-    throw new Error('Failed to fetch document.', { cause: error });
-  }
-},
-
+  async getDocumentById(id: string, userId: number): Promise<DbVaultDocument | null> {
+    if (!isCloudSqlConfigured()) return null;
+    try {
+      const db = getDb();
+      const rows = await db
+        .select()
+        .from(schema.vaultDocuments)
+        .where(
+          and(
+            eq(schema.vaultDocuments.id, id),
+            eq(schema.vaultDocuments.userId, userId)
+          )
+        );
+      return rows[0] || null;
+    } catch (error) {
+      console.error('Error fetching document by id:', error);
+      throw new Error('Failed to fetch document.', { cause: error });
+    }
+  },
 
   async insertDocument(data: {
     id: string;
@@ -249,59 +298,52 @@ async getDocumentById(
     }
   },
 
-  
-
-async updateDocument(
-  id: string,
-  userId: number,
-  updates: Partial<{
-    title: string;
-    isStarred: boolean;
-    lastAccessedDate: string;
-  }>
-): Promise<DbVaultDocument | null> {
-  try {
-    const db = getDb();
-    const updated = await db
-      .update(schema.vaultDocuments)
-      .set(updates)
-      .where(
-        and(
-          eq(schema.vaultDocuments.id, id),
-          eq(schema.vaultDocuments.userId, userId)
+  async updateDocument(
+    id: string,
+    userId: number,
+    updates: Partial<{
+      title: string;
+      isStarred: boolean;
+      lastAccessedDate: string;
+    }>
+  ): Promise<DbVaultDocument | null> {
+    try {
+      const db = getDb();
+      const updated = await db
+        .update(schema.vaultDocuments)
+        .set(updates)
+        .where(
+          and(
+            eq(schema.vaultDocuments.id, id),
+            eq(schema.vaultDocuments.userId, userId)
+          )
         )
-      )
-      .returning();
+        .returning();
+      return updated[0] || null;
+    } catch (error) {
+      console.error('Error updating document:', error);
+      throw new Error('Failed to update document.', { cause: error });
+    }
+  },
 
-    return updated[0] || null;
-  } catch (error) {
-    console.error('Error updating document:', error);
-    throw new Error('Failed to update document.', { cause: error });
-  }
-},
-
-async deleteDocument(
-  id: string,
-  userId: number
-): Promise<boolean> {
-  try {
-    const db = getDb();
-    const deleted = await db
-      .delete(schema.vaultDocuments)
-      .where(
-        and(
-          eq(schema.vaultDocuments.id, id),
-          eq(schema.vaultDocuments.userId, userId)
+  async deleteDocument(id: string, userId: number): Promise<boolean> {
+    try {
+      const db = getDb();
+      const deleted = await db
+        .delete(schema.vaultDocuments)
+        .where(
+          and(
+            eq(schema.vaultDocuments.id, id),
+            eq(schema.vaultDocuments.userId, userId)
+          )
         )
-      )
-      .returning();
-
-    return deleted.length > 0;
-  } catch (error) {
-    console.error('Error deleting document:', error);
-    throw new Error('Failed to delete document.', { cause: error });
-  }
-},
+        .returning();
+      return deleted.length > 0;
+    } catch (error) {
+      console.error('Error deleting document:', error);
+      throw new Error('Failed to delete document.', { cause: error });
+    }
+  },
 
   async insertActivityLog(data: {
     id: string;
@@ -352,6 +394,318 @@ async deleteDocument(
       console.error('Error fetching logs:', error);
       throw new Error('Failed to fetch activity logs.', { cause: error });
     }
+  },
+
+  // ===========================================================================
+  // Subscription Plans & Xendit Payment Transactions
+  // ===========================================================================
+
+  async ensureSubscriptionPlansSeeded(): Promise<void> {
+    if (!isCloudSqlConfigured()) return;
+    const db = getDb();
+    for (const plan of SUBSCRIPTION_PLANS) {
+      await db
+        .insert(schema.subscriptionPlans)
+        .values({
+          code: plan.code,
+          name: plan.name,
+          description: plan.description,
+          storageQuotaBytes: plan.storageQuotaBytes,
+          priceCentavos: plan.priceCentavos,
+          currency: plan.currency,
+          billingCycle: plan.billingCycle,
+          isActive: true,
+        })
+        .onConflictDoUpdate({
+          target: schema.subscriptionPlans.code,
+          set: {
+            name: plan.name,
+            description: plan.description,
+            storageQuotaBytes: plan.storageQuotaBytes,
+            priceCentavos: plan.priceCentavos,
+            currency: plan.currency,
+            billingCycle: plan.billingCycle,
+            isActive: true,
+          },
+        });
+    }
+  },
+
+  async createPaymentTransaction(data: {
+    id: string;
+    userId: number;
+    planCode: SubscriptionPlanCode;
+    referenceNumber: string;
+    xenditSessionId: string;
+    amountCentavos: number;
+    currency: string;
+    checkoutUrl: string;
+    expiresAt?: string | null;
+    createdAt: string;
+  }): Promise<DbPaymentTransaction> {
+    const db = getDb();
+    await this.ensureSubscriptionPlansSeeded();
+    const inserted = await db
+      .insert(schema.paymentTransactions)
+      .values({
+        id: data.id,
+        userId: data.userId,
+        planCode: data.planCode,
+        referenceNumber: data.referenceNumber,
+        xenditSessionId: data.xenditSessionId,
+        amountCentavos: data.amountCentavos,
+        currency: data.currency,
+        status: 'PENDING',
+        checkoutUrl: data.checkoutUrl,
+        expiresAt: data.expiresAt || null,
+        createdAt: data.createdAt,
+      })
+      .returning();
+    return inserted[0];
+  },
+
+  async getLatestPendingTransaction(
+    userId: number,
+    planCode: SubscriptionPlanCode
+  ): Promise<DbPaymentTransaction | null> {
+    if (!isCloudSqlConfigured()) return null;
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(schema.paymentTransactions)
+      .where(
+        and(
+          eq(schema.paymentTransactions.userId, userId),
+          eq(schema.paymentTransactions.planCode, planCode),
+          eq(schema.paymentTransactions.status, 'PENDING')
+        )
+      )
+      .orderBy(desc(schema.paymentTransactions.createdAt))
+      .limit(1);
+    return rows[0] || null;
+  },
+
+  async getPaymentTransactionByReference(
+    referenceNumber: string
+  ): Promise<DbPaymentTransaction | null> {
+    if (!isCloudSqlConfigured()) return null;
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(schema.paymentTransactions)
+      .where(eq(schema.paymentTransactions.referenceNumber, referenceNumber));
+    return rows[0] || null;
+  },
+
+  async getPaymentTransactionBySessionId(
+    xenditSessionId: string
+  ): Promise<DbPaymentTransaction | null> {
+    if (!isCloudSqlConfigured()) return null;
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(schema.paymentTransactions)
+      .where(eq(schema.paymentTransactions.xenditSessionId, xenditSessionId));
+    return rows[0] || null;
+  },
+
+  async getPaymentTransactionsByUserId(userId: number): Promise<DbPaymentTransaction[]> {
+    if (!isCloudSqlConfigured()) return [];
+    const db = getDb();
+    return db
+      .select()
+      .from(schema.paymentTransactions)
+      .where(eq(schema.paymentTransactions.userId, userId))
+      .orderBy(desc(schema.paymentTransactions.createdAt));
+  },
+
+  async updatePaymentTransactionStatus(
+    id: string,
+    status: PaymentStatus,
+    extra: Partial<{
+      xenditPaymentId: string;
+      paymentMethod: string;
+      paidAt: string;
+    }> = {}
+  ): Promise<DbPaymentTransaction | null> {
+    const db = getDb();
+    const updated = await db
+      .update(schema.paymentTransactions)
+      .set({ status, ...extra })
+      .where(eq(schema.paymentTransactions.id, id))
+      .returning();
+    return updated[0] || null;
+  },
+
+  /**
+   * Atomically, idempotently, and concurrency-safely marks a payment transaction PAID,
+   * records the user's active subscription, and upgrades the user's storage quota.
+   * Uses a conditional UPDATE (`status <> 'PAID'`) so concurrent webhooks can never
+   * double-fulfill or double-grant storage.
+   */
+  async fulfillPaidTransaction(params: {
+    transactionId: string;
+    userId: number;
+    planCode: SubscriptionPlanCode;
+    newQuotaBytes: number;
+    xenditPaymentId?: string;
+    xenditPaymentRequestId?: string;
+    paymentMethod?: string;
+    paidAt: string;
+  }): Promise<{ alreadyPaid: boolean; transaction: DbPaymentTransaction; user: DbUser | null }> {
+    const db = getDb();
+    return db.transaction(async (tx) => {
+      const updatedRows = await tx
+        .update(schema.paymentTransactions)
+        .set({
+          status: 'PAID',
+          xenditPaymentId: params.xenditPaymentId || null,
+          xenditPaymentRequestId: params.xenditPaymentRequestId || null,
+          paymentMethod: params.paymentMethod || null,
+          paidAt: params.paidAt,
+        })
+        .where(
+          and(
+            eq(schema.paymentTransactions.id, params.transactionId),
+            ne(schema.paymentTransactions.status, 'PAID')
+          )
+        )
+        .returning();
+
+      if (updatedRows.length === 0) {
+        const existingRows = await tx
+          .select()
+          .from(schema.paymentTransactions)
+          .where(eq(schema.paymentTransactions.id, params.transactionId));
+        if (!existingRows[0]) {
+          throw new Error('Payment transaction not found.');
+        }
+        const userRows = await tx
+          .select()
+          .from(schema.users)
+          .where(eq(schema.users.id, params.userId));
+        return { alreadyPaid: true, transaction: existingRows[0], user: userRows[0] || null };
+      }
+
+      const updatedTxn = updatedRows[0];
+
+      await tx
+        .insert(schema.userSubscriptions)
+        .values({
+          userId: params.userId,
+          planCode: params.planCode,
+          status: 'ACTIVE',
+          startedAt: params.paidAt,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: schema.userSubscriptions.userId,
+          set: {
+            planCode: params.planCode,
+            status: 'ACTIVE',
+            startedAt: params.paidAt,
+            updatedAt: new Date(),
+          },
+        });
+
+      const [updatedUser] = await tx
+        .update(schema.users)
+        .set({
+          storageQuotaBytes: params.newQuotaBytes,
+          planCode: params.planCode,
+        })
+        .where(eq(schema.users.id, params.userId))
+        .returning();
+
+      return { alreadyPaid: false, transaction: updatedTxn, user: updatedUser || null };
+    });
+  },
+
+  // ===========================================================================
+  // Password Reset Tokens (Single-Use, SHA-256 Hashed, Expiring)
+  // ===========================================================================
+
+  async createPasswordResetToken(data: {
+    id: string;
+    userId: number;
+    tokenHash: string;
+    expiresAt: string;
+    createdAt: string;
+  }) {
+    const db = getDb();
+    // Invalidate any previous unused reset tokens for this user
+    await db
+      .update(schema.passwordResetTokens)
+      .set({ usedAt: data.createdAt })
+      .where(
+        and(
+          eq(schema.passwordResetTokens.userId, data.userId),
+          isNull(schema.passwordResetTokens.usedAt)
+        )
+      );
+
+    const inserted = await db
+      .insert(schema.passwordResetTokens)
+      .values({
+        id: data.id,
+        userId: data.userId,
+        tokenHash: data.tokenHash,
+        expiresAt: data.expiresAt,
+        createdAt: data.createdAt,
+      })
+      .returning();
+    return inserted[0];
+  },
+
+  async findPasswordResetTokenByHash(tokenHash: string) {
+    if (!isCloudSqlConfigured()) return null;
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(schema.passwordResetTokens)
+      .where(eq(schema.passwordResetTokens.tokenHash, tokenHash));
+    return rows[0] || null;
+  },
+
+  /**
+   * Atomically consumes an unused password reset token and updates the user's
+   * PBKDF2-HMAC-SHA256 password hash & salt. Prevents token replay under concurrency.
+   */
+  async consumePasswordResetTokenAndUpdatePassword(params: {
+    tokenId: string;
+    userId: number;
+    passwordHash: string;
+    passwordSalt: string;
+    usedAt: string;
+  }): Promise<{ consumed: boolean; user: DbUser | null }> {
+    const db = getDb();
+    return db.transaction(async (tx) => {
+      const updatedToken = await tx
+        .update(schema.passwordResetTokens)
+        .set({ usedAt: params.usedAt })
+        .where(
+          and(
+            eq(schema.passwordResetTokens.id, params.tokenId),
+            isNull(schema.passwordResetTokens.usedAt)
+          )
+        )
+        .returning();
+
+      if (updatedToken.length === 0) {
+        return { consumed: false, user: null };
+      }
+
+      const [updatedUser] = await tx
+        .update(schema.users)
+        .set({
+          passwordHash: params.passwordHash,
+          passwordSalt: params.passwordSalt,
+        })
+        .where(eq(schema.users.id, params.userId))
+        .returning();
+
+      return { consumed: true, user: updatedUser || null };
+    });
   },
 
   async getAllRecords() {

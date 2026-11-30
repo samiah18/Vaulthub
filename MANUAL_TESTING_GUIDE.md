@@ -10,8 +10,8 @@
 
 > [!IMPORTANT]
 > **First Time Setting Up or Running on a New Laptop / Fresh Unzip?**  
-> If you or a team member downloaded VaultHub as a `.zip` file or are running it on a newly prepared machine, **please complete the setup steps in [SETUP_GUIDE.md](file:///c:/software%20projects/VaultHub/SETUP_GUIDE.md) first!**  
-> It guides you through installing Node.js, PostgreSQL, and pgAdmin 4, configuring `.env`, running database migrations (`npx drizzle-kit push`), and seeding demo accounts (`npm run db:seed`). Once that is done, return here for testing and defense procedures.
+> If you or a team member downloaded VaultHub as a `.zip` file or are running it on a newly prepared machine, **please complete the setup steps in [SETUP_GUIDE.md](./SETUP_GUIDE.md) first!**  
+> It guides you through installing Node.js, PostgreSQL, and pgAdmin 4, configuring `.env` (including Xendit Test Mode API keys), running database migrations (`npx drizzle-kit push --config=src/db/drizzle.config.ts`), and seeding the subscription plans (`npm run db:seed`). Once that is done, return here for testing and defense procedures.
 
 ---
 
@@ -90,8 +90,9 @@ If you prefer using the terminal during presentations or defenses, VaultHub incl
 ## 4. What the Stored Cryptographic Fields Mean
 
 ### A. In Table `users`:
-* **`password_hash`**: A 64-character hexadecimal digest derived using **PBKDF2-HMAC-SHA256** with **100,000 iterations**. Plaintext passwords are never stored in the database.
+* **`password_hash`**: A versioned digest (`pbkdf2_sha256$600000$<64-hex>`) derived using **PBKDF2-HMAC-SHA256** with **600,000 iterations** (OWASP standard). Plaintext passwords are never stored in the database. Legacy 100,000-iteration hashes are verified and transparently upgraded on login.
 * **`password_salt`**: A 32-character hexadecimal string representing a **128-bit cryptographically random salt** generated uniquely for each student. This prevents rainbow table lookups and precomputed dictionary attacks.
+* **`storage_quota_bytes` & `plan_code`**: Tracks the student's current storage tier (`free` = 500 MB, `standard` = 2 GB, `pro` = 5 GB) using PostgreSQL `bigint`.
 
 ### B. In Table `vault_documents`:
 * **`ciphertext_base64`**: The raw binary file bytes encrypted using **AES-256-GCM**. Without the symmetric key, this data is mathematically indistinguishable from random noise.
@@ -105,9 +106,9 @@ If you prefer using the terminal during presentations or defenses, VaultHub incl
 
 ### 1. Document Encryption (AES-256-GCM)
 
-* **Source File:** [`src/utils/crypto.ts`](file:///c:/software%20projects/VaultHub/src/utils/crypto.ts#L38-L54)
+* **Source File:** [`src/utils/crypto.ts`](./src/utils/crypto.ts)
 * **Function:** `encryptDocument(plaintext: Buffer): EncryptedPayload`
-* **Calling Location:** [`server.ts`](file:///c:/software%20projects/VaultHub/server.ts#L600-L663) in `POST /api/documents/upload/`
+* **Calling Location:** [`server.ts`](./server.ts) in `POST /api/documents/`
 
 ```typescript
 // src/utils/crypto.ts (Lines 38 to 54)
@@ -153,12 +154,12 @@ export function encryptDocument(plaintext: Buffer): EncryptedPayload {
 
 ### 2. Document Decryption & Tamper Verification (AES-256-GCM)
 
-* **Source File:** [`src/utils/crypto.ts`](file:///c:/software%20projects/VaultHub/src/utils/crypto.ts#L56-L73)
+* **Source File:** [`src/utils/crypto.ts`](./src/utils/crypto.ts)
 * **Function:** `decryptDocument(ciphertextInput, ivHex, tagHex): Buffer`
 * **Calling Locations:**
-  * [`server.ts`](file:///c:/software%20projects/VaultHub/server.ts#L880-L945) in `GET /api/documents/:id/download/`
-  * [`server.ts`](file:///c:/software%20projects/VaultHub/server.ts#L960-L1015) in `GET /api/documents/:id/preview/`
-  * [`server.ts`](file:///c:/software%20projects/VaultHub/server.ts#L1040-L1110) in `POST /api/documents/:id/tamper-test/`
+  * [`server.ts`](./server.ts) in `GET /api/documents/:id/download/` (downloads and `?preview=true` inline previews)
+  * [`server.ts`](./server.ts) in `GET /api/documents/:id/crypto-details/` (cryptographic inspector integrity verification)
+  * [`tests/aes-gcm-tamper.test.ts`](./tests/aes-gcm-tamper.test.ts) (automated 1-bit ciphertext & auth-tag tamper tests via `npm test`)
 
 ```typescript
 // src/utils/crypto.ts (Lines 56 to 73)
@@ -377,35 +378,38 @@ export function verifyPassword(
 
 ---
 
-### Test Case 3b: Live 1-Bit Tamper Interception Demonstration (Defense Showcase)
-* **Objective:** Prove that if even a single bit of ciphertext in PostgreSQL is tampered with, AES-256-GCM immediately intercepts it and aborts decryption with zero plaintext leakage.
+### Test Case 3b: Automated Tamper & Payment Security Test Suite
+* **Objective:** Prove AES-256-GCM rejects 1-bit ciphertext/tag tampering, PBKDF2-HMAC-SHA256 uses 600,000 iterations, and Xendit `x-callback-token` + Payment Session validation rejects forged or mismatched payloads.
 * **Execution:**
-  1. On the VaultHub Dashboard, find any document (e.g. `Official Transcript of Records (OTR) - 3rd Year`).
-  2. Click the **"Inspect Crypto"** button (shield icon) on the right side of the document card/row.
-  3. The **Cryptographic Inspector Modal** will open, showing:
-     - The stored 96-bit Initialization Vector (`IV`)
-     - The stored 128-bit Authentication Tag (`GMAC`)
-     - The SHA-256 Checksum fingerprint
-     - The raw AES-256-GCM Base64 Ciphertext
-  4. Scroll down to the **"Cryptographic Tamper Resistance Test"** section.
-  5. Click the red button: **"Simulate 1-Bit Ciphertext Tamper"**.
-  6. **Expected Result:**
-     - The backend intentionally inverts 1 bit (`byte[0] ^= 0x01`) and attempts decryption.
-     - Node.js OpenSSL engine evaluates the GMAC polynomial and immediately throws an authentication failure.
-     - The UI displays:
-       - **Decryption Result:** `FAILED`
-       - **Protection Status:** `Tampering Intercepted! AES-256-GCM rejected payload; zero plaintext leakage.`
-     - In terminal, run `npm run db:query "SELECT * FROM activity_logs ORDER BY created_at DESC LIMIT 1;"` to see the live security audit log recorded in PostgreSQL.
+  ```bash
+  npm test
+  ```
+* **Expected Result:**
+  - All 9 automated tests pass across 4 suites (`tests/aes-gcm-tamper.test.ts` and `tests/security-and-xendit.test.ts`).
 
 ---
 
 ### Test Case 4: Security Audit Trail Verification
-* **Objective:** Prove all user and cryptographic operations are permanently audited in PostgreSQL.
+* **Objective:** Prove all user, cryptographic, and subscription operations are permanently audited in PostgreSQL.
 * **Execution:**
   1. In your terminal, run:
      ```bash
      npm run db:query "SELECT id, action, details, ip_address, timestamp, status FROM activity_logs ORDER BY created_at DESC LIMIT 5;"
      ```
   2. **Expected Result:**
-     - Returns live audit records for `USER_LOGIN`, `DOCUMENT_UPLOAD`, or `DOCUMENT_DOWNLOAD`.
-     - Displays client IP address, device user-agent, and execution status (`SUCCESS`).
+     - Returns live audit records for `USER_REGISTER`, `USER_LOGIN`, `LOGIN_FAILED` (`FLAGGED`), `DOCUMENT_UPLOAD`, `DOCUMENT_DOWNLOAD`, `DOCUMENT_DELETE`, `PAYMENT_INITIATED`, `PAYMENT_SUCCESS`, and `SUBSCRIPTION_UPGRADE`.
+
+---
+
+### Test Case 5: Official Xendit Test Mode Subscription & Automated Storage Upgrade
+* **Objective:** Prove subscription plans, Xendit Payment Sessions (`PAYMENT_LINK` mode) hosted checkout, server-side payment verification, transaction recording, and automatic storage quota upgrade work end-to-end and appear in both PostgreSQL and the Xendit Test Mode Dashboard.
+* **Prerequisites:** `XENDIT_SECRET_KEY=xnd_development_...` (and `XENDIT_WEBHOOK_TOKEN` for webhooks) configured in `.env` and server restarted.
+* **Execution:**
+  1. Sign in and open **Subscription & Plans** in the sidebar.
+  2. Select **Standard Student Plan (2 GB — ₱99)** or **Pro Academic Plan (5 GB — ₱199)** and click **Upgrade via Xendit**.
+  3. Complete the test payment on Xendit's Hosted Checkout page (`https://checkout.xendit.co/sessions/...`) using any eligible Test Mode channel shown by Xendit.
+  4. Upon redirect back to VaultHub, the backend calls `POST /api/payments/verify/` which queries Xendit's `GET https://api.xendit.co/sessions/{payment_session_id}` directly (verifying `COMPLETED` status, exact PHP amount, `PHP` currency, user ID, and plan code) — and `POST /api/payments/webhook/` verifies Xendit's `x-callback-token` header on `payment_session.completed` webhooks.
+* **Expected Result:**
+  - User's `storage_quota_bytes` updates automatically to `2147483648` (2 GB) or `5368709120` (5 GB).
+  - Transaction appears as **Paid** in VaultHub's **Payment Transaction History**, PostgreSQL `payment_transactions`, **and** Xendit's Test Mode Dashboard → Transactions.
+  - `PAYMENT_SUCCESS` and `SUBSCRIPTION_UPGRADE` appear in **Activity & History**.

@@ -60,10 +60,10 @@ export const SecurityInfoModal: React.FC<SecurityInfoModalProps> = ({
           <div className="p-4 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2">
             <div className="flex items-center gap-2 text-slate-900 font-semibold text-sm">
               <KeyRound className="w-4 h-4 text-indigo-600" />
-              <span>High-Grade Credential Protection (Argon2)</span>
+              <span>High-Grade Credential Protection (PBKDF2-HMAC-SHA256)</span>
             </div>
             <p className="leading-relaxed text-slate-600">
-              Student passwords are protected using the <strong>Argon2id</strong> algorithm, designed specifically to safeguard credentials against unauthorized brute-force and dictionary attacks.
+              Student passwords are protected using <strong>PBKDF2-HMAC-SHA256 with 600,000 iterations</strong> (OWASP standard) and a unique 128-bit cryptographic salt per account, verified in constant time to defend against brute-force, rainbow-table, and timing attacks.
             </p>
           </div>
 

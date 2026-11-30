@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { X, Lock, KeyRound, Mail, User, ShieldCheck } from 'lucide-react';
 import { StudentUser } from '../types';
-import { DEMO_USERS } from '../data/mockData';
 import { authApi } from '../api';
 
 interface AuthModalProps {
@@ -162,29 +161,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </button>
             </div>
           </form>
-
-          {/* Quick Demo profiles */}
-          <div className="mt-4 pt-3 border-t border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-400 block mb-1.5 text-center">
-              Quick Demo Accounts
-            </span>
-            <div className="space-y-1">
-              {DEMO_USERS.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => {
-                    onLogin(u);
-                    onClose();
-                  }}
-                  className="w-full p-2 text-left bg-slate-50 hover:bg-slate-100 rounded border border-slate-200 text-xs flex justify-between items-center transition-colors"
-                >
-                  <span className="font-semibold text-slate-800">{u.fullName}</span>
-                  <span className="text-[10px] text-indigo-600 font-medium">Use demo</span>
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       ) : (
         /* Facebook-style Sign Up Dialog */
@@ -258,7 +234,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <input
                 type="password"
                 required
-                placeholder="New password (Argon2 protected)"
+                placeholder="New password (PBKDF2-SHA256 protected)"
                 value={registerPassword}
                 onChange={(e) => setRegisterPassword(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-[#f5f6f7] border border-[#ccd0d5] rounded-md focus:bg-white focus:outline-none focus:border-[#1877f2]"

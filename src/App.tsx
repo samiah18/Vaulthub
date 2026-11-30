@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { VaultDocument, ActivityLog, StudentUser, DocumentCategory } from './types';
 import { formatBytes } from './utils/formatters';
-import { authApi, documentsApi, activityApi } from './api';
+import { authApi, documentsApi, activityApi, subscriptionsApi } from './api';
 
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -21,7 +21,7 @@ import { AuthModal } from './components/AuthModal';
 import { AuthPage } from './components/AuthPage';
 import { ProfileView } from './components/ProfileView';
 import { CryptoInspectorModal } from './components/CryptoInspectorModal';
-import { DatabaseInspectorView } from './components/DatabaseInspectorView';
+import { SubscriptionView } from './components/SubscriptionView';
 
 export default function App() {
   const [user, setUser] = useState<StudentUser | null>(null);
@@ -43,6 +43,14 @@ export default function App() {
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
+  const [paymentBanner, setPaymentBanner] = useState<{
+    type: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
+  const [resetToken, setResetToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('reset_token');
+  });
 
   const showToast = (message: string) => {
     setNotification(message);
@@ -94,6 +102,74 @@ export default function App() {
       isMounted = false;
     };
   }, []);
+
+  // Handle return from Xendit Hosted Checkout via server-side verification
+  useEffect(() => {
+    if (!user) return;
+    const params = new URLSearchParams(window.location.search);
+    const paymentEvent = params.get('payment');
+    const ref = params.get('ref');
+    if (!paymentEvent || !ref) return;
+
+    // Clean query string immediately so reloads do not re-trigger
+    window.history.replaceState({}, document.title, window.location.pathname);
+    setCurrentView('subscription');
+
+    if (paymentEvent === 'cancelled') {
+      subscriptionsApi
+        .cancelPayment(ref)
+        .then(() => refreshVault())
+        .catch(() => {});
+      setPaymentBanner({
+        type: 'info',
+        message: `Checkout (Ref: ${ref}) was cancelled. Your current storage plan remains unchanged.`,
+      });
+      return;
+    }
+
+    if (paymentEvent === 'failed') {
+      refreshVault().catch(() => {});
+      setPaymentBanner({
+        type: 'error',
+        message: `Payment (Ref: ${ref}) was declined or failed. Your storage plan was not changed.`,
+      });
+      return;
+    }
+
+    if (paymentEvent === 'return') {
+      setPaymentBanner({
+        type: 'info',
+        message: `Verifying payment (Ref: ${ref}) directly with Xendit...`,
+      });
+      subscriptionsApi
+        .verifyPayment(ref)
+        .then(async (result) => {
+          if (result.verified && result.user) {
+            setUser(result.user);
+            await refreshVault();
+            setPaymentBanner({
+              type: 'success',
+              message: result.upgraded
+                ? `Payment verified with Xendit! Your vault storage has been upgraded to ${formatBytes(result.user.storageQuotaBytes)}.`
+                : `Payment (Ref: ${ref}) is confirmed. Your ${formatBytes(result.user.storageQuotaBytes)} storage quota is active.`,
+            });
+          } else {
+            setPaymentBanner({
+              type: 'info',
+              message:
+                result.detail ||
+                `Payment (Ref: ${ref}) is still pending confirmation from Xendit. Click "Verify Status" once completed.`,
+            });
+          }
+        })
+        .catch((err: any) => {
+          setPaymentBanner({
+            type: 'error',
+            message: err?.message || `Unable to verify payment (Ref: ${ref}) right now.`,
+          });
+        });
+    }
+  }, [user?.id, refreshVault]);
 
   // Handlers
   const handleUploadDocument = async (payload: UploadDocumentPayload) => {
@@ -225,7 +301,17 @@ export default function App() {
 
   // Render Auth Page if not authenticated
   if (!user) {
-    return <AuthPage onLogin={handleLogin} onRegister={handleRegister} />;
+    return (
+      <AuthPage
+        onLogin={handleLogin}
+        onRegister={handleRegister}
+        initialResetToken={resetToken}
+        onResetTokenHandled={() => {
+          setResetToken(null);
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }}
+      />
+    );
   }
 
   return (
@@ -313,25 +399,9 @@ export default function App() {
             />
           )}
 
-          {/* Database & Tables Inspector View */}
-          {currentView === 'database' && (
-            <DatabaseInspectorView
-              onInspectDocumentCrypto={(docId) => {
-                const target = documents.find((d) => d.id === docId);
-                if (target) setCryptoDoc(target);
-              }}
-            />
-          )}
-
           {/* Activity / Audit History View */}
           {currentView === 'activity' && (
             <ActivityLogView logs={logs} />
-          )}
-
-          {currentView === 'helloworld' && (
-            <div className="rounded-xl bg-white p-6 shadow-sm">
-              <h1 className="text-2xl font-bold text-slate-900">Hello World</h1>
-            </div>
           )}
 
           {/* Storage Overview View */}
@@ -339,9 +409,24 @@ export default function App() {
             <StorageGauge
               documents={documents}
               totalQuotaBytes={totalQuota}
+              planCode={user.planCode}
               onUploadClick={() => setIsUploadOpen(true)}
+              onUpgradeClick={() => setCurrentView('subscription')}
               onViewDocument={handleView}
               onDeleteDocument={(doc) => setDeleteDoc(doc)}
+            />
+          )}
+
+          {/* Subscription Plans & Xendit Billing View */}
+          {currentView === 'subscription' && user && (
+            <SubscriptionView
+              user={user}
+              usedBytes={documents.reduce((acc, doc) => acc + doc.fileSizeBytes, 0)}
+              paymentBanner={paymentBanner}
+              onClearBanner={() => setPaymentBanner(null)}
+              onUserUpdated={setUser}
+              onRefreshVault={refreshVault}
+              onToast={showToast}
             />
           )}
 
