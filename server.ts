@@ -425,6 +425,16 @@ async function startServer() {
   // API Routes (/api)
   // =============================================================================
 
+  // 0. Health Check endpoint (for Render / Cloud monitoring)
+  app.get('/api/health', (_req: Request, res: Response) => {
+    return res.status(200).json({
+      status: 'ok',
+      service: 'vaulthub',
+      database: isCloudSqlConfigured() ? 'postgresql' : 'in-memory',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // 1. CSRF Token endpoint
   app.get('/api/auth/csrf/', (req: Request, res: Response) => {
     let token = req.cookies?.csrftoken;
@@ -2522,6 +2532,11 @@ async function startServer() {
         detail: 'Unable to retrieve activity logs right now.',
       });
     }
+  });
+
+  // Catch-all JSON 404 for unmatched /api/* routes (prevents falling through to SPA/Vite)
+  app.use('/api', (_req: Request, res: Response) => {
+    return res.status(404).json({ detail: 'API endpoint not found.' });
   });
 
   // 10. Start the frontend and HTTP server.

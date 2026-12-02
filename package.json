@@ -14,6 +14,7 @@
     "db:users": "tsx scripts/db-users.ts",
     "db:documents": "tsx scripts/db-documents.ts",
     "db:query": "tsx scripts/db-query.ts",
+    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts --force",
     "db:seed": "tsx -r dotenv/config -e \"import { seedCloudSqlDatabase } from './src/db/seed.ts'; seedCloudSqlDatabase().then(() => process.exit(0));\""
   },
   "dependencies": {
