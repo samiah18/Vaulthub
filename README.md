@@ -96,39 +96,77 @@ The following matrix summarizes the current full-stack implementation against th
 | Component / Module | Planned Specification | Current Implementation Status |
 | :--- | :--- | :--- |
 | **Frontend Framework & Tooling** | React + Vite | **Implemented:** Built using React 19, TypeScript, Vite 8, and Tailwind CSS v4. |
-| **UI/UX Architecture** | Centralized, user-friendly student dashboard | **Implemented:** Top navigation bar with student profile dropdown, responsive sidebar with document folders, search/sort/filter, storage overview, activity audit trail, and subscription billing view. |
+| **UI/UX Architecture** | Centralized, user-friendly student dashboard | **Implemented:** Full-height 60%/40% split Login & Sign Up page with password visibility toggles, responsive student dashboard with document folders, search/sort/filter, scrollable Upload modal with Issuing Institution & Academic Year suggestions (+ "Others" custom entry), storage overview, activity audit trail, profile settings, and subscription billing view. |
 | **Document Categorization** | 5 Categories: Transcripts, Certificates, Resumes, Identification Cards, Clearances | **Implemented:** All 5 predefined categories are enforced server-side and supported across upload, filtering, and storage analytics. |
 | **Document Upload & Retrieval** | Authorized upload, preview, download, and deletion | **Implemented:** Server-validated uploads (MIME/extension allowlist, 25 MB per file, strict storage quota enforcement), in-browser PDF/image preview, decrypted download, and ownership-verified deletion. |
 | **Storage Monitoring** | Track consumption and available capacity | **Implemented:** Storage summary API (`/api/storage/summary/`), interactive storage gauge, category breakdown, and largest-files list. |
-| **Activity Logging** | Record logins, logouts, uploads, downloads, and subscription activities | **Implemented:** Persistent PostgreSQL audit trail (`activity_logs`) recording registration, login, failed login (`FLAGGED`), logout, profile update, upload, preview, download, deletion, payment, and storage upgrade events with CSV export. |
-| **Backend Framework** | Planned: Django REST Framework | **Implemented (Express + TypeScript):** Unified Node.js Express API (`server.ts`) with session cookies (`httpOnly`, 24h TTL), CSRF validation, and login rate limiting. |
-| **Database** | Planned: MySQL | **Implemented (PostgreSQL + Drizzle ORM):** Relational schema (`users`, `vault_documents`, `activity_logs`, `subscription_plans`, `user_subscriptions`, `payment_transactions`) with zero-setup in-memory fallback when PostgreSQL is not configured. |
-| **Password Hashing** | Planned: Argon2 | **Implemented (PBKDF2-HMAC-SHA256, 600,000 iterations):** Unique 128-bit random salt per user, OWASP-compliant 600,000 iterations, constant-time comparison (`crypto.timingSafeEqual`), and automatic transparent upgrade for legacy 100,000-iteration hashes. |
+| **Activity Logging** | Record logins, logouts, uploads, downloads, and subscription activities | **Implemented:** Persistent PostgreSQL audit trail (`activity_logs`) recording registration, login, failed login (`FLAGGED`), logout, password reset requests/completions, profile updates, uploads, previews, downloads, deletions, payments, and storage upgrades with CSV export. |
+| **Backend Framework** | Planned: Django REST Framework | **Implemented (Express + TypeScript):** Unified Node.js Express API (`server.ts`) with `trust proxy`, `httpOnly` session cookies (24h TTL), CSRF validation, login/reset rate limiting, and `/api/health` monitoring endpoint. |
+| **Database** | Planned: MySQL | **Implemented (PostgreSQL + Drizzle ORM — Neon Cloud & Local):** 7-table relational schema (`users`, `vault_documents`, `activity_logs`, `subscription_plans`, `user_subscriptions`, `payment_transactions`, `password_reset_tokens`) supporting both cloud `DATABASE_URL` (with SSL) and local PostgreSQL credentials. |
+| **Password Hashing & Account Security** | Planned: Argon2 | **Implemented (PBKDF2-HMAC-SHA256, 600,000 iterations):** Unique 128-bit random salt per user, OWASP-compliant 600,000 iterations, constant-time comparison (`crypto.timingSafeEqual`), automatic transparent upgrade for legacy 100,000-iteration hashes, and **server-verified password confirmation required for account deletion** (`DELETE /api/auth/me/`). |
+| **Forgot Password & Email Recovery** | Secure account recovery | **Implemented (Resend HTTPS API + SHA-256 Tokens):** Rate-limited anti-enumeration reset flow (`POST /api/auth/forgot-password/` & `POST /api/auth/reset-password/`), 32-byte random tokens stored only as SHA-256 hashes (15-minute expiry, atomic single-use consumption), active session revocation, Password Updated confirmation UI, and live email delivery via **Resend** (with local terminal fallback in dev). |
 | **File Encryption & Decryption** | AES-256 symmetric encryption before server storage | **Implemented (AES-256-GCM + SHA-256):** Genuine server-side authenticated encryption with unique 96-bit IV and 128-bit GMAC tag per upload, plus SHA-256 plaintext verification on every decryption/download. |
 | **Payment & Subscription** | Third-party sandbox payment gateway for simulated upgrades | **Implemented (Official Xendit Payment Sessions API — Test Mode):** 3 predefined tiers (Free 500 MB — ₱0, Standard 2 GB — ₱99, Pro 5 GB — ₱199), Xendit `POST /sessions` (`PAYMENT_LINK` mode) hosted checkout displaying all eligible account payment channels, dual server-side verification (`x-callback-token` webhook `POST /api/payments/webhook/` + live `GET /sessions/:id` verification `POST /api/payments/verify/`), transaction history, and idempotent automated storage upgrades. |
+| **Cloud Hosting & Testing** | Production-ready deployment & verification | **Implemented (Render + Neon + 17 Unit Tests):** Deployed live on **Render** with **Neon** serverless PostgreSQL, **Resend** HTTPS email delivery, and **Xendit** live webhooks (no ngrok required in production), verified by 17 automated unit tests (`npm test`). |
 
 ---
 
-## 6. How to Run the Application & Guides
+## 6. External Services & Platforms Reference (Instructor Q&A Guide)
 
-For complete guides, see:
-* 👉 **[Complete Local Setup Guide (SETUP_GUIDE.md)](./SETUP_GUIDE.md)** — Step-by-step instructions for installing Node.js, PostgreSQL, and pgAdmin 4, configuring `.env` (including Xendit Test Mode keys), and pushing the Drizzle schema.
-* 👉 **[Manual Testing & Evaluation Guide (MANUAL_TESTING_GUIDE.md)](./MANUAL_TESTING_GUIDE.md)** — Presentation guide detailing PBKDF2-HMAC-SHA256 password hashing, AES-256-GCM authenticated encryption/decryption, and pgAdmin inspection steps.
+VaultHub integrates five industry-standard cloud/developer services. Use this reference to explain **what each platform does** and **why VaultHub uses it**:
 
-### Quick Launch
+| Service | What It Is | Role in VaultHub | Needed in Production (Render)? | Needed Locally (`localhost`)? |
+| :--- | :--- | :--- | :--- | :--- |
+| **Render** | Cloud Platform-as-a-Service (PaaS) for hosting persistent Node.js web servers. | Hosts VaultHub's unified Express backend + built React frontend over permanent HTTPS (`https://vaulthub-dc83.onrender.com`), supports 25 MB uploads, and auto-deploys from GitHub `main`. | **Yes** (primary live host) | No |
+| **Neon** | Serverless Cloud PostgreSQL database provider. | Stores all 7 relational tables (`users`, `vault_documents`, `activity_logs`, `subscription_plans`, `user_subscriptions`, `payment_transactions`, `password_reset_tokens`) over SSL (`DATABASE_URL`), including encrypted AES-256-GCM document payloads. | **Yes** (cloud database) | Optional (can use Neon or local PostgreSQL) |
+| **Xendit** | Southeast Asian payment gateway (used in **Test Mode**). | Generates hosted checkout sessions (`PAYMENT_LINK` mode) for Standard (₱99 / 2 GB) and Pro (₱199 / 5 GB) plans and sends authenticated `payment_session.completed` webhooks (`x-callback-token`) to automatically upgrade storage quotas without using real money. | **Yes** (Test Mode payments) | Yes (for payment testing) |
+| **Resend** | Developer transactional email API over HTTPS (port 443). | Sends real single-use password reset emails (`POST https://api.resend.com/emails`) for the **Forgotten password?** flow. Chosen specifically because Render's Free Tier blocks outbound SMTP ports (`25`, `465`, `587`), whereas Resend works reliably over standard HTTPS. | **Yes** (live reset emails) | Optional (prints reset link to terminal if unset) |
+| **ngrok** | Secure local tunneling tool that exposes `http://localhost:3000` to a temporary public HTTPS URL. | Used **only during local development** so Xendit's cloud servers could deliver webhook callbacks to a laptop before deploying to Render. **Not needed once deployed on Render**, since Render already provides a permanent HTTPS URL. | **No** (replaced by Render HTTPS) | Only when testing Xendit webhooks locally |
+
+---
+
+## 7. Codebase Integration Map (Where to Find Every Feature)
+
+Use this quick map during live code walkthroughs or technical defense to jump straight to the exact file and function:
+
+| Integration / Security Feature | Primary Source File(s) | Key Functions / Routes / Config |
+| :--- | :--- | :--- |
+| **Neon / PostgreSQL Connection & Schema** | [`src/db/index.ts`](./src/db/index.ts), [`src/db/schema.ts`](./src/db/schema.ts), [`src/db/repo.ts`](./src/db/repo.ts), [`src/db/drizzle.config.ts`](./src/db/drizzle.config.ts), [`src/db/seed.ts`](./src/db/seed.ts) | `isCloudSqlConfigured()`, `createPool()` (auto-detects `DATABASE_URL` + SSL or local `SQL_*`), Drizzle schema for all 7 tables, `dbRepo.*`, `ensureSubscriptionPlansSeeded()` |
+| **Render Production Setup** | [`server.ts`](./server.ts), [`package.json`](./package.json) | `app.set('trust proxy', 1)`, `GET /api/health`, static `dist/` serving when `NODE_ENV=production`, `"build"`, `"db:push"`, `"start"` scripts |
+| **Xendit Payment Gateway** | [`src/services/xendit.ts`](./src/services/xendit.ts), [`server.ts`](./server.ts), [`src/api/subscriptions.ts`](./src/api/subscriptions.ts), [`src/components/SubscriptionView.tsx`](./src/components/SubscriptionView.tsx) | `createXenditPaymentSession()`, `retrieveXenditPaymentSession()`, `verifyXenditWebhookToken()`, `validateXenditPaymentSession()`, `POST /api/payments/checkout/`, `POST /api/payments/verify/`, `POST /api/payments/webhook/` |
+| **Resend Email Delivery (Forgot Password)** | [`src/services/mailer.ts`](./src/services/mailer.ts), [`server.ts`](./server.ts), [`src/components/AuthPage.tsx`](./src/components/AuthPage.tsx), [`src/App.tsx`](./src/App.tsx) | `isResendConfigured()`, `sendPasswordResetEmail()` (`POST https://api.resend.com/emails`), `POST /api/auth/forgot-password/`, `POST /api/auth/reset-password/`, `?reset_token=` handling & Password Updated confirmation UI |
+| **ngrok Local Tunnel Support** | [`vite.config.ts`](./vite.config.ts), [`server.ts`](./server.ts) | `server.allowedHosts` (allows `.ngrok-free.dev`, `.ngrok-free.app`, `.ngrok.io`, and `APP_BASE_URL` host), `getAppBaseUrl(req)` |
+| **AES-256-GCM Encryption & SHA-256** | [`src/utils/crypto.ts`](./src/utils/crypto.ts), [`server.ts`](./server.ts), [`tests/aes-gcm-tamper.test.ts`](./tests/aes-gcm-tamper.test.ts) | `encryptDocument()`, `decryptDocument()`, `computeSha256()`, `POST /api/documents/`, `GET /api/documents/:id/download/`, `GET /api/documents/:id/crypto-details/` |
+| **PBKDF2-600k Hashing & Account Deletion** | [`src/utils/crypto.ts`](./src/utils/crypto.ts), [`server.ts`](./server.ts), [`src/components/ProfileView.tsx`](./src/components/ProfileView.tsx), [`src/api/auth.ts`](./src/api/auth.ts) | `hashPassword()`, `verifyPassword()`, `needsPasswordRehash()`, `DELETE /api/auth/me/` (server-side password check before cascade deletion) |
+| **Automated Security & Payment Tests** | [`tests/aes-gcm-tamper.test.ts`](./tests/aes-gcm-tamper.test.ts), [`tests/security-and-xendit.test.ts`](./tests/security-and-xendit.test.ts) | 17 automated tests covering AES-256-GCM tampering, PBKDF2-600k, reset token hashing/expiry, subscription plans, and all 10 Xendit payment security scenarios |
+
+---
+
+## 8. How to Run the Application & Guides
+
+For complete step-by-step instructions, see:
+* 👉 **[Complete Setup & Deployment Guide (SETUP_GUIDE.md)](./SETUP_GUIDE.md)** — Covers both **Cloud Deployment (Render + Neon + Resend + Xendit)** and **Local Windows Setup (`localhost` + PostgreSQL + optional ngrok)**.
+* 👉 **[Manual Testing & Defense Guide (MANUAL_TESTING_GUIDE.md)](./MANUAL_TESTING_GUIDE.md)** — Presentation guide detailing PBKDF2-HMAC-SHA256 (600,000 iterations), AES-256-GCM encryption/decryption, Neon/pgAdmin inspection, Xendit payment testing, Forgot Password (Resend), and Password-Protected Account Deletion.
+
+### Quick Launch (Local Development)
 1. Install dependencies:
    ```bash
    npm install
    ```
-2. Start the local full-stack development server:
+2. Push schema to PostgreSQL (Neon or local):
+   ```bash
+   npm run db:push
+   ```
+3. Start the local full-stack development server:
    ```bash
    npm run dev
    ```
-3. Open your browser and navigate to `http://localhost:3000`.
+4. Open your browser and navigate to `http://localhost:3000`.
 
-### Build Verification
-To check for TypeScript compiler checks and build production assets:
+### Verification Commands
 ```bash
-npm run build
+npm run lint   # TypeScript type-checking (0 errors)
+npm test       # Runs all 17 security & Xendit unit tests
+npm run build  # Builds production frontend assets into dist/
 ```
 

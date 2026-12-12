@@ -1,7 +1,7 @@
-# VaultHub — Cryptographic Security & Local PostgreSQL Manual Testing Guide
+# VaultHub — Cryptographic Security, Cloud Deployment & Manual Testing Guide
 **Project Name:** VaultHub (Academic Student Cryptographic Document Storage)  
-**Target Environment:** React 19 + TypeScript + Node.js Express + Local PostgreSQL (pgAdmin 4)  
-**Security Standards:** NIST SP 800-38D (AES-256-GCM), FIPS 180-4 (SHA-256), NIST SP 800-132 (PBKDF2)  
+**Target Environment:** React 19 + TypeScript + Node.js Express + PostgreSQL (Neon Cloud & Local pgAdmin 4) + Render + Resend + Xendit  
+**Security Standards:** NIST SP 800-38D (AES-256-GCM), FIPS 180-4 (SHA-256), OWASP / NIST SP 800-132 (PBKDF2-HMAC-SHA256, 600,000 iterations)  
 **Document Purpose:** Presentation, Instructor Evaluation, and Technical Defense Guide  
 
 ---
@@ -15,31 +15,29 @@
 
 ---
 
-## 1. How to Run the Website Locally
+## 1. How to Run & Access the Website
 
-VaultHub runs as a unified full-stack application (Node.js Express API + Vite React 19 frontend).
+### Option A: Live Cloud Deployment (Render + Neon + Resend + Xendit)
+1. Open your deployed Render URL (e.g., `https://vaulthub-dc83.onrender.com`).
+   *(Note: Render's Free Tier sleeps after 15 minutes of inactivity; allow ~30–50 seconds for the first wake-up before a live demo.)*
+2. Click **Create new account** to register a fresh student account (clean-slate database — no hardcoded demo accounts).
+3. Verify `/api/health` returns `{"status":"ok","database":"postgresql",...}`.
 
-### Step 1: Start the Development Server
-Open your terminal in the project directory (`c:\software projects\VaultHub`) and run:
-
-```bash
-npm run dev
-```
-
-The server will initialize on: **`http://localhost:3000`**
-
-### Step 2: Open and Log In
-1. Open your browser and go to: **[http://localhost:3000](http://localhost:3000)**
-2. Sign in with the seeded student credentials:
-   * **Student ID / Email:** `2023-01894-MN` (or `tormisneilmayo@gmail.com`)
-   * **Password:** `Password123!`
-   *(Or click "Quick Demo Login" on the sign-in page to log in as Neil Mayo Tormis immediately)*
+### Option B: Local Development (`http://localhost:3000`)
+1. Open your terminal in the project directory and run:
+   ```bash
+   npm run dev
+   ```
+2. Open **[http://localhost:3000](http://localhost:3000)** and click **Create new account** to register a student profile.
+3. *(Optional for local Xendit webhook testing)* Run `ngrok http 3000` in a second terminal and set `APP_BASE_URL` in `.env` to the ngrok HTTPS URL.
 
 ---
 
-## 2. How to View Stored Data in pgAdmin (PostgreSQL GUI)
+## 2. How to View Stored Data (Neon Cloud Console or pgAdmin 4)
 
-All user accounts, encrypted files, and audit logs are stored in your local PostgreSQL database (`vaulthub_database`).
+All 7 tables (`users`, `vault_documents`, `activity_logs`, `subscription_plans`, `user_subscriptions`, `payment_transactions`, `password_reset_tokens`) are stored in PostgreSQL:
+- **In Cloud (Render deployment):** Open **[console.neon.tech](https://console.neon.tech)** → select your `vaulthub` project → click **Tables** (visual browser) or **SQL Editor** (custom SQL queries).
+- **Locally (Windows PostgreSQL):** Use **pgAdmin 4** below.
 
 ### Method A: Using the Table Data Viewer (Point-and-Click)
 1. Open **pgAdmin 4** and connect to your local PostgreSQL server.
@@ -276,55 +274,33 @@ Creates a SHA-256 cryptographic hash instance (FIPS 180-4 standard) and streams 
 
 ---
 
-#### Mechanism B: Salted Password Hashing & Verification (PBKDF2-SHA256)
-* **Source File:** [`src/utils/crypto.ts`](file:///c:/software%20projects/VaultHub/src/utils/crypto.ts#L84-L113)
-* **Functions:** `hashPassword(password, saltHex?)` and `verifyPassword(password, storedHashHex, storedSaltHex)`
-* **Calling Location:** [`server.ts`](file:///c:/software%20projects/VaultHub/server.ts#L380-L389) in `POST /api/auth/login/`
+#### Mechanism B: Salted Password Hashing & Verification (PBKDF2-HMAC-SHA256, 600,000 Iterations)
+* **Source File:** [`src/utils/crypto.ts`](./src/utils/crypto.ts)
+* **Functions:** `hashPassword(password, saltHex?)`, `verifyPassword(password, storedHashHex, storedSaltHex)`, and `needsPasswordRehash(storedHash)`
+* **Calling Locations:** [`server.ts`](./server.ts) in `POST /api/auth/register/`, `POST /api/auth/login/`, `POST /api/auth/reset-password/`, and `DELETE /api/auth/me/`
 
 ```typescript
-// src/utils/crypto.ts (Lines 84 to 96)
+// src/utils/crypto.ts — OWASP 2023+ PBKDF2-HMAC-SHA256 (600,000 iterations)
+export const PBKDF2_ITERATIONS = 600_000;
+
 export function hashPassword(
   password: string,
-  saltHex?: string
+  saltHex?: string,
+  iterations: number = PBKDF2_ITERATIONS
 ): HashedPasswordResult {
-  // Line 88: 16-byte (128-bit) cryptographically random salt per user
   const salt = saltHex ? Buffer.from(saltHex, 'hex') : crypto.randomBytes(16);
-
-  // Line 90: PBKDF2 with 100,000 iterations of SHA-256 (NIST SP 800-132)
-  const derivedKey = crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256');
-
+  const derivedKey = crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256');
   return {
-    hashHex: derivedKey.toString('hex'),
+    hashHex: `pbkdf2_sha256$${iterations}$${derivedKey.toString('hex')}`,
     saltHex: salt.toString('hex'),
   };
 }
-
-// src/utils/crypto.ts (Lines 98 to 113)
-export function verifyPassword(
-  password: string,
-  storedHashHex: string,
-  storedSaltHex: string
-): boolean {
-  try {
-    const { hashHex } = hashPassword(password, storedSaltHex);
-    // Line 106: Constant-time buffer comparison to prevent timing attacks
-    return crypto.timingSafeEqual(
-      Buffer.from(hashHex, 'hex'),
-      Buffer.from(storedHashHex, 'hex')
-    );
-  } catch {
-    return false;
-  }
-}
 ```
 
-##### Line-by-Line Logic Explanation:
-1. **Line 88 (`crypto.randomBytes(16)`)**:
-   Generates a 128-bit unique salt for each user account. Even if two students choose the exact same password (`Password123!`), their resulting hashes in PostgreSQL will be completely different.
-2. **Line 90 (`crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256')`)**:
-   Implements Password-Based Key Derivation Function 2 (PBKDF2) adhering to NIST SP 800-132. It iterates HMAC-SHA256 100,000 times, adding significant computational cost to any attacker attempting offline brute-force or dictionary attacks.
-3. **Line 106 (`crypto.timingSafeEqual(...)`)**:
-   Performs a constant-time byte comparison between the newly hashed password attempt and the stored hash. Unlike standard `===` string equality (which exits early on the first mismatched character), constant-time execution prevents attackers from inferring hash characters through microsecond timing variations.
+##### Security Highlights:
+1. **Unique 128-bit Salt (`crypto.randomBytes(16)`):** Even if two students choose the exact same password, their stored hashes in PostgreSQL are completely different.
+2. **600,000 Iterations (`PBKDF2_ITERATIONS`):** Meets OWASP password storage guidelines; legacy 100,000-iteration hashes remain verifiable and are transparently upgraded on login.
+3. **Constant-Time Verification (`crypto.timingSafeEqual`):** Prevents timing side-channel attacks during login, password reset, and account deletion.
 
 ---
 
@@ -378,14 +354,14 @@ export function verifyPassword(
 
 ---
 
-### Test Case 3b: Automated Tamper & Payment Security Test Suite
-* **Objective:** Prove AES-256-GCM rejects 1-bit ciphertext/tag tampering, PBKDF2-HMAC-SHA256 uses 600,000 iterations, and Xendit `x-callback-token` + Payment Session validation rejects forged or mismatched payloads.
+### Test Case 3b: Automated Security, Password Reset & Payment Test Suite
+* **Objective:** Prove AES-256-GCM rejects 1-bit ciphertext/tag tampering, PBKDF2-HMAC-SHA256 uses 600,000 iterations, SHA-256 password reset tokens enforce expiry & single-use, and Xendit `x-callback-token` + Payment Session validation rejects forged or mismatched payloads.
 * **Execution:**
   ```bash
   npm test
   ```
 * **Expected Result:**
-  - All 9 automated tests pass across 4 suites (`tests/aes-gcm-tamper.test.ts` and `tests/security-and-xendit.test.ts`).
+  - All **17 automated tests** pass across 4 suites (`tests/aes-gcm-tamper.test.ts` and `tests/security-and-xendit.test.ts`).
 
 ---
 
@@ -413,3 +389,32 @@ export function verifyPassword(
   - User's `storage_quota_bytes` updates automatically to `2147483648` (2 GB) or `5368709120` (5 GB).
   - Transaction appears as **Paid** in VaultHub's **Payment Transaction History**, PostgreSQL `payment_transactions`, **and** Xendit's Test Mode Dashboard → Transactions.
   - `PAYMENT_SUCCESS` and `SUBSCRIPTION_UPGRADE` appear in **Activity & History**.
+
+---
+
+### Test Case 6: Forgot Password & Single-Use Reset Recovery (Resend HTTPS API)
+* **Objective:** Prove students can recover a forgotten password securely via single-use, 15-minute SHA-256 hashed tokens delivered through Resend (`src/services/mailer.ts`), with PBKDF2-600k rehashing and session revocation.
+* **Prerequisites:** `RESEND_API_KEY` set on Render (or omitted locally to inspect the reset link in the server terminal).
+* **Execution:**
+  1. On the Login page, click **Forgotten password?**.
+  2. Enter a registered Email or Student ID and click **Send Reset Link**.
+  3. Open the **"VaultHub — Password Reset Request"** email from **VaultHub Security** and click **Reset My Password** (opens `/?reset_token=...`).
+  4. Enter and confirm a new password (8+ characters) and click **Update Password**.
+  5. Confirm the **Password Updated Successfully** confirmation screen appears, click **Continue to Log In**, and sign in with the new password.
+  6. Try opening the same email reset link a second time and submitting again.
+* **Expected Result:**
+  - Only the SHA-256 hash of the token is stored in `password_reset_tokens` (never the raw token).
+  - The new password works, the old password is rejected, and reusing the same reset link fails because `used_at` is already stamped.
+  - `PASSWORD_RESET_REQUESTED` and `PASSWORD_RESET_COMPLETED` appear in `activity_logs`.
+
+---
+
+### Test Case 7: Password-Protected Account Deletion
+* **Objective:** Prove account deletion (`DELETE /api/auth/me/`) cannot be executed without server-side PBKDF2 password verification and cleanly cascade-deletes all user records when verified.
+* **Execution:**
+  1. While signed in (using a disposable test account), open **Profile** → **Delete Student Account** → click **Delete My Account**.
+  2. Enter an **incorrect password** and click **Delete Account**.
+  3. Next, enter the **correct current password** and click **Delete Account**.
+* **Expected Result:**
+  - Step 2 returns HTTP `403 Forbidden`, keeps the modal open, and displays **"Incorrect password. Account deletion cancelled."**
+  - Step 3 verifies the password via `verifyPassword()`, cascade-deletes the user and all associated encrypted documents, sessions, subscriptions, transactions, reset tokens, and logs from PostgreSQL, clears the `sessionid` cookie, and returns to the Login screen.
