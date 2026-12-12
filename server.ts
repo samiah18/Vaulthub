@@ -37,7 +37,7 @@ import {
   verifyXenditWebhookToken,
   validateXenditPaymentSession,
 } from './src/services/xendit.ts';
-import { isSmtpConfigured, sendPasswordResetEmail } from './src/services/mailer.ts';
+import { isEmailDeliveryConfigured, sendPasswordResetEmail } from './src/services/mailer.ts';
 
 // =============================================================================
 // Constants & Helpers
@@ -783,7 +783,7 @@ async function startServer() {
     recordFailedLoginAttempt(rateKey);
 
     // Always return a generic response to prevent account enumeration
-    const smtpActive = isSmtpConfigured() || process.env.NODE_ENV === 'production';
+    const smtpActive = isEmailDeliveryConfigured() || process.env.NODE_ENV === 'production';
     const genericResponse = {
       detail: smtpActive
         ? 'If an account matches that email or Student ID, a password reset link has been sent to the registered email address. Please check your inbox and spam folder.'
