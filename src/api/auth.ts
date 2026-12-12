@@ -74,10 +74,10 @@ export const authApi = {
   },
 
   /**
-   * Permanently delete account and all documents.
+   * Permanently delete account and all documents (requires password verification).
    */
-  async deleteAccount(): Promise<void> {
-    await apiClient.delete('/auth/me/');
+  async deleteAccount(password: string): Promise<void> {
+    await apiClient.delete('/auth/me/', { password });
   },
 
   /**

@@ -279,8 +279,17 @@ export const apiClient = {
       body: data instanceof FormData ? data : JSON.stringify(data),
     }),
 
-  delete: <T>(url: string, options?: RequestOptions) => 
-    request<T>(url, { ...options, method: 'DELETE' }),
+  delete: <T>(url: string, data?: any, options?: RequestOptions) => 
+    request<T>(url, {
+      ...options,
+      method: 'DELETE',
+      body:
+        data === undefined
+          ? options?.body
+          : data instanceof FormData
+          ? data
+          : JSON.stringify(data),
+    }),
 
   upload: <T>(url: string, formData: FormData, options?: RequestOptions) => 
     request<T>(url, { ...options, method: 'POST', body: formData }),

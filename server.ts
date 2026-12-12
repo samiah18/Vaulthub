@@ -37,7 +37,7 @@ import {
   verifyXenditWebhookToken,
   validateXenditPaymentSession,
 } from './src/services/xendit.ts';
-import { sendPasswordResetEmail } from './src/services/mailer.ts';
+import { isSmtpConfigured, sendPasswordResetEmail } from './src/services/mailer.ts';
 
 // =============================================================================
 // Constants & Helpers
@@ -783,9 +783,11 @@ async function startServer() {
     recordFailedLoginAttempt(rateKey);
 
     // Always return a generic response to prevent account enumeration
+    const smtpActive = isSmtpConfigured() || process.env.NODE_ENV === 'production';
     const genericResponse = {
-      detail:
-        'If an account matches that email or Student ID, a password reset link has been sent. Please check your inbox (or server terminal in local development mode).',
+      detail: smtpActive
+        ? 'If an account matches that email or Student ID, a password reset link has been sent to the registered email address. Please check your inbox and spam folder.'
+        : 'If an account matches that email or Student ID, a password reset link has been generated. Check your local server terminal to open the link.',
     };
 
     try {
@@ -1110,17 +1112,44 @@ async function startServer() {
 
   app.delete('/api/auth/me/', authMiddleware, async (req: Request, res: Response) => {
     const user = (req as any).user as StoredUser;
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!password) {
+      return res.status(400).json({
+        detail: 'Please enter your current password to confirm account deletion.',
+      });
+    }
 
     if (isCloudSqlConfigured()) {
       try {
         const dbUser = await getAuthenticatedDbUser(user);
-        if (dbUser) {
-          await dbRepo.deleteUser(dbUser.id);
+        if (!dbUser) {
+          return res.status(404).json({ detail: 'User account not found.' });
         }
+        if (
+          !dbUser.passwordHash ||
+          !dbUser.passwordSalt ||
+          !verifyPassword(password, dbUser.passwordHash, dbUser.passwordSalt)
+        ) {
+          return res.status(403).json({
+            detail: 'Incorrect password. Account deletion cancelled.',
+          });
+        }
+        await dbRepo.deleteUser(dbUser.id);
       } catch (err) {
         console.error('[Cloud SQL Delete Account Error]', err);
         return res.status(500).json({
           detail: 'Failed to delete account from database.',
+        });
+      }
+    } else {
+      if (
+        !user.passwordHash ||
+        !user.passwordSalt ||
+        !verifyPassword(password, user.passwordHash, user.passwordSalt)
+      ) {
+        return res.status(403).json({
+          detail: 'Incorrect password. Account deletion cancelled.',
         });
       }
     }

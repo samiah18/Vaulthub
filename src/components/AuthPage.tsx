@@ -622,7 +622,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. student@univ.edu or 2026-00189-MN"
+                  placeholder="Enter your email or Student ID"
                   value={forgotIdentifier}
                   onChange={(e) => setForgotIdentifier(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600"

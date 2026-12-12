@@ -12,7 +12,10 @@ import {
   LogOut, 
   Trash2, 
   AlertTriangle,
-  ShieldCheck
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  Lock
 } from 'lucide-react';
 import { StudentUser } from '../types';
 import { formatBytes } from '../utils/formatters';
@@ -22,7 +25,7 @@ interface ProfileViewProps {
   totalUsedBytes: number;
   onUpdateUser: (updatedUser: StudentUser) => void;
   onLogout: () => void;
-  onDeleteAccount: () => void;
+  onDeleteAccount: (password: string) => Promise<void> | void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -52,7 +55,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   // Delete modal state
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [confirmInput, setConfirmInput] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const calculateInitials = (name: string) => {
     const parts = name.trim().split(' ');
@@ -96,9 +102,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEditingField(null);
   };
 
-  const handleConfirmDelete = () => {
-    setIsDeleteModalOpen(false);
-    onDeleteAccount();
+  const handleConfirmDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePassword) {
+      setDeleteError('Please enter your password to confirm account deletion.');
+      return;
+    }
+
+    setDeleteError(null);
+    setIsDeleting(true);
+    try {
+      await onDeleteAccount(deletePassword);
+      setIsDeleteModalOpen(false);
+      setDeletePassword('');
+      setShowDeletePassword(false);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Incorrect password. Account deletion cancelled.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -456,7 +478,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              setConfirmInput('');
+              setDeletePassword('');
+              setShowDeletePassword(false);
+              setDeleteError(null);
               setIsDeleteModalOpen(true);
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition-colors cursor-pointer shadow-xs"
@@ -471,7 +495,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {isDeleteModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="p-6 space-y-4">
+            <form onSubmit={handleConfirmDelete} className="p-6 space-y-4">
               <div className="w-12 h-12 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
                 <Trash2 className="w-6 h-6" />
               </div>
@@ -483,39 +507,68 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </p>
               </div>
 
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs text-slate-600 space-y-2">
-                <p className="font-semibold text-slate-800">Please confirm by typing your Student ID:</p>
-                <div className="font-mono text-slate-900 bg-white p-2 rounded border border-slate-200 text-center font-bold">
-                  {user.studentId}
+              {deleteError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                  <span>{deleteError}</span>
                 </div>
-                <input
-                  type="text"
-                  placeholder="Type your student ID to confirm"
-                  value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-rose-600 font-mono text-center uppercase"
-                  autoFocus
-                />
+              )}
+
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-600 space-y-2">
+                <label className="font-semibold text-slate-800 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Enter your current password to confirm:</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showDeletePassword ? 'text' : 'password'}
+                    required
+                    disabled={isDeleting}
+                    placeholder="Enter your password"
+                    value={deletePassword}
+                    onChange={(e) => {
+                      setDeletePassword(e.target.value);
+                      if (deleteError) setDeleteError(null);
+                    }}
+                    className="w-full px-3 py-2.5 pr-10 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-500/15 font-mono"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => setShowDeletePassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                    title={showDeletePassword ? 'Hide password' : 'Show password'}
+                    aria-label={showDeletePassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showDeletePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsDeleteModalOpen(false)}
-                  className="flex-1 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                  disabled={isDeleting}
+                  onClick={() => {
+                    setIsDeleteModalOpen(false);
+                    setDeletePassword('');
+                    setShowDeletePassword(false);
+                    setDeleteError(null);
+                  }}
+                  className="flex-1 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
-                  type="button"
-                  disabled={confirmInput.trim().toUpperCase() !== user.studentId.trim().toUpperCase()}
-                  onClick={handleConfirmDelete}
+                  type="submit"
+                  disabled={!deletePassword || isDeleting}
                   className="flex-1 py-2.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
                 >
-                  Delete Account
+                  {isDeleting ? 'Verifying...' : 'Delete Account'}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}

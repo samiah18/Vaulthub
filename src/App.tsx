@@ -268,16 +268,16 @@ export default function App() {
     }
   };
 
-  const handleDeleteAccount = async () => {
+  const handleDeleteAccount = async (password: string) => {
     try {
-      await authApi.deleteAccount();
+      await authApi.deleteAccount(password);
       setUser(null);
       setDocuments([]);
       setLogs([]);
       setCurrentView('documents');
       showToast('Your account and student vault have been deleted.');
     } catch (err: any) {
-      showToast(err?.message || 'Failed to delete account.');
+      throw err;
     }
   };
 
