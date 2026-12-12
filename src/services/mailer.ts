@@ -1,38 +1,10 @@
-import nodemailer from 'nodemailer';
-
 export function isResendConfigured(): boolean {
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
   return Boolean(apiKey && !apiKey.includes('your_resend'));
 }
 
-export function isBrevoConfigured(): boolean {
-  const apiKey = (process.env.BREVO_API_KEY || '').trim();
-  return Boolean(apiKey && !apiKey.includes('your_brevo'));
-}
-
-export function isSmtpConfigured(): boolean {
-  const host = (process.env.SMTP_HOST || '').trim();
-  const user = (process.env.SMTP_USER || '').trim();
-  const pass = (process.env.SMTP_PASS || '').trim();
-  return Boolean(host && user && pass && !pass.includes('your_smtp'));
-}
-
 export function isEmailDeliveryConfigured(): boolean {
-  return isResendConfigured() || isBrevoConfigured() || isSmtpConfigured();
-}
-
-function parseSender(rawFrom: string, fallbackEmail: string): { name: string; email: string } {
-  const cleaned = rawFrom.replace(/[\r\n]+/g, ' ').trim();
-  const match = cleaned.match(/^(.*?)\s*<([^>]+)>$/);
-  if (match) {
-    const name = match[1].replace(/^["']|["']$/g, '').trim() || 'VaultHub Security';
-    const email = match[2].trim();
-    return { name, email };
-  }
-  if (cleaned && cleaned.includes('@')) {
-    return { name: 'VaultHub Security', email: cleaned };
-  }
-  return { name: 'VaultHub Security', email: fallbackEmail };
+  return isResendConfigured();
 }
 
 export interface SendPasswordResetEmailParams {
@@ -44,15 +16,12 @@ export interface SendPasswordResetEmailParams {
 }
 
 /**
- * Sends a password reset link via:
- * 1. Resend HTTPS Email API (port 443 — works on Render Free Tier)
- * 2. Brevo Transactional Email HTTPS API (port 443 — works on Render Free Tier)
- * 3. Standard SMTP via Nodemailer (local dev or hosts allowing ports 587/465)
- * 4. Local development console fallback (never exposed in HTTP response bodies)
+ * Sends a password reset link via Resend HTTPS Email API (port 443 — works on Render Free Tier).
+ * When RESEND_API_KEY is omitted in local development, prints the reset URL to the server console ONLY.
  */
 export async function sendPasswordResetEmail(
   params: SendPasswordResetEmailParams
-): Promise<{ deliveredVia: 'resend_api' | 'brevo_api' | 'smtp' | 'dev_console' }> {
+): Promise<{ deliveredVia: 'resend_api' | 'dev_console' }> {
   const subject = 'VaultHub — Password Reset Request';
   const textBody = [
     `Hello ${params.fullName} (${params.studentId}),`,
@@ -86,79 +55,10 @@ export async function sendPasswordResetEmail(
       </div>
     `;
 
-  // 1. Resend HTTPS API (recommended for Render Free Tier, sends over HTTPS port 443)
-  if (isResendConfigured()) {
-    const apiKey = process.env.RESEND_API_KEY!.trim();
-    const from = (process.env.RESEND_FROM || 'VaultHub Security <onboarding@resend.dev>')
-      .replace(/[\r\n]+/g, ' ')
-      .trim();
-
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        from,
-        to: [params.toEmail],
-        subject,
-        text: textBody,
-        html: htmlBody,
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      throw new Error(`Resend API error (${response.status}): ${errBody || response.statusText}`);
-    }
-
-    return { deliveredVia: 'resend_api' };
-  }
-
-  // 2. Brevo HTTPS API (recommended for Render Free Tier, which blocks outbound SMTP ports)
-  if (isBrevoConfigured()) {
-    const apiKey = process.env.BREVO_API_KEY!.trim();
-    const fallbackEmail = (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || '').trim();
-    const sender = parseSender(process.env.SMTP_FROM || '', fallbackEmail);
-
-    if (!sender.email) {
-      throw new Error(
-        'Brevo sender email is missing. Set SMTP_FROM (e.g. "VaultHub Security <you@gmail.com>") or BREVO_SENDER_EMAIL.'
-      );
-    }
-
-    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'api-key': apiKey,
-      },
-      body: JSON.stringify({
-        sender,
-        to: [{ email: params.toEmail, name: params.fullName }],
-        subject,
-        textContent: textBody,
-        htmlContent: htmlBody,
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      throw new Error(`Brevo API error (${response.status}): ${errBody || response.statusText}`);
-    }
-
-    return { deliveredVia: 'brevo_api' };
-  }
-
-  // 2. Standard SMTP via Nodemailer
-  if (!isSmtpConfigured()) {
+  if (!isResendConfigured()) {
     if (process.env.NODE_ENV === 'production') {
       throw new Error(
-        'Email delivery is not configured. Set BREVO_API_KEY (recommended on Render) or SMTP_HOST/SMTP_USER/SMTP_PASS.'
+        'Resend email delivery is not configured. Set RESEND_API_KEY in your environment variables.'
       );
     }
 
@@ -171,32 +71,31 @@ export async function sendPasswordResetEmail(
     return { deliveredVia: 'dev_console' };
   }
 
-  const host = process.env.SMTP_HOST!.trim();
-  const port = Number(process.env.SMTP_PORT || 587);
-  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-  const user = process.env.SMTP_USER!.trim();
-  const pass = process.env.SMTP_PASS!.trim();
-  const from = (process.env.SMTP_FROM || `VaultHub Security <${user}>`)
+  const apiKey = process.env.RESEND_API_KEY!.trim();
+  const from = (process.env.RESEND_FROM || 'VaultHub Security <onboarding@resend.dev>')
     .replace(/[\r\n]+/g, ' ')
     .trim();
 
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure,
-    auth: { user, pass },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      from,
+      to: [params.toEmail],
+      subject,
+      text: textBody,
+      html: htmlBody,
+    }),
+    signal: AbortSignal.timeout(15000),
   });
 
-  await transporter.sendMail({
-    from,
-    to: params.toEmail,
-    subject,
-    text: textBody,
-    html: htmlBody,
-  });
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    throw new Error(`Resend API error (${response.status}): ${errBody || response.statusText}`);
+  }
 
-  return { deliveredVia: 'smtp' };
+  return { deliveredVia: 'resend_api' };
 }

@@ -50,6 +50,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialResetToken) {
@@ -138,11 +139,15 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         newPassword,
         confirmPassword: confirmNewPassword,
       });
-      setIsResetOpen(false);
       setNewPassword('');
       setConfirmNewPassword('');
       setResetTokenInput('');
-      setSuccessMessage(res.detail);
+      setResetSuccessMsg(
+        res.detail || 'Your password has been updated successfully. You can now sign in with your new password.'
+      );
+      setSuccessMessage(
+        res.detail || 'Your password has been updated successfully. You can now sign in with your new password.'
+      );
       onResetTokenHandled?.();
     } catch (err: any) {
       setResetError(err?.message || 'Failed to reset password. The link may have expired.');
@@ -658,107 +663,141 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       {isResetOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 leading-tight">
-                  Set New Password
-                </h2>
-                <p className="text-slate-500 text-xs mt-0.5">
-                  Choose a strong new password (at least 8 characters, PBKDF2-SHA256 protected).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsResetOpen(false);
-                  onResetTokenHandled?.();
-                }}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleResetPasswordSubmit} className="p-5 space-y-3.5 text-xs">
-              {resetError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700">
-                  {resetError}
+            {resetSuccessMsg ? (
+              <div className="p-6 text-center space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-8 h-8" />
                 </div>
-              )}
-
-              {!initialResetToken && (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Reset Token
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Paste your reset token"
-                    value={resetTokenInput}
-                    onChange={(e) => setResetTokenInput(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600 font-mono"
-                  />
+                <div className="space-y-1.5">
+                  <h2 className="text-xl font-bold text-slate-900">
+                    Password Updated Successfully
+                  </h2>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {resetSuccessMsg}
+                  </p>
                 </div>
-              )}
-
-              <div className="relative">
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  New Password
-                </label>
-                <input
-                  type={showNewPassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  placeholder="Enter new password (min 8 chars)"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600 font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPassword(!showNewPassword)}
-                  className="absolute right-3 top-7 text-slate-400 hover:text-slate-600 p-1"
-                >
-                  {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetSuccessMsg(null);
+                      setIsResetOpen(false);
+                      onResetTokenHandled?.();
+                    }}
+                    className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl transition-all shadow-xs cursor-pointer"
+                  >
+                    Continue to Log In
+                  </button>
+                </div>
               </div>
+            ) : (
+              <>
+                <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900 leading-tight">
+                      Set New Password
+                    </h2>
+                    <p className="text-slate-500 text-xs mt-0.5">
+                      Enter and confirm your new password (at least 8 characters).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsResetOpen(false);
+                      setResetSuccessMsg(null);
+                      onResetTokenHandled?.();
+                    }}
+                    className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
 
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Confirm New Password
-                </label>
-                <input
-                  type={showNewPassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  placeholder="Re-enter new password"
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600 font-mono"
-                />
-              </div>
+                <form onSubmit={handleResetPasswordSubmit} className="p-5 space-y-3.5 text-xs">
+                  {resetError && (
+                    <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700">
+                      {resetError}
+                    </div>
+                  )}
 
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsResetOpen(false);
-                    onResetTokenHandled?.();
-                  }}
-                  className="px-4 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={resetLoading}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl transition-all cursor-pointer"
-                >
-                  {resetLoading ? 'Updating...' : 'Update Password'}
-                </button>
-              </div>
-            </form>
+                  {!initialResetToken && (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Reset Token
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Paste your reset token"
+                        value={resetTokenInput}
+                        onChange={(e) => setResetTokenInput(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600 font-mono"
+                      />
+                    </div>
+                  )}
+
+                  <div className="relative">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      New Password
+                    </label>
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      placeholder="Enter new password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-10 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      className="absolute right-3 top-7 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                      title={showNewPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Confirm New Password
+                    </label>
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      placeholder="Re-enter new password"
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-indigo-600 font-mono"
+                    />
+                  </div>
+
+                  <div className="pt-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsResetOpen(false);
+                        setResetSuccessMsg(null);
+                        onResetTokenHandled?.();
+                      }}
+                      className="px-4 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl transition-all cursor-pointer"
+                    >
+                      {resetLoading ? 'Updating...' : 'Update Password'}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
