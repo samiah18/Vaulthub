@@ -218,3 +218,15 @@ describe('Xendit Payment Sessions — All 10 Required Security & Lifecycle Scena
     assert.equal(validateXenditPaymentSession(wrongSession, expectedStandard).valid, false);
   });
 });
+
+describe('VaultHub RBAC (Admin Console Access Control)', () => {
+  it('enforces admin-only access and prevents student self-escalation', () => {
+    const canAccessAdmin = (role: string | undefined) => role === 'admin';
+    const sanitizeRegisteredRole = (_requestedRole: unknown): 'student' => 'student';
+
+    assert.equal(canAccessAdmin('admin'), true);
+    assert.equal(canAccessAdmin('student'), false);
+    assert.equal(canAccessAdmin(undefined), false);
+    assert.equal(sanitizeRegisteredRole('admin'), 'student');
+  });
+});

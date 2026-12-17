@@ -17,6 +17,7 @@ export const users = pgTable('users', {
     .notNull()
     .default(524288000), // 500 MB
   planCode: text('plan_code').notNull().default('free'), // free | standard | pro
+  role: text('role').notNull().default('student'), // student | admin
   avatarInitials: text('avatar_initials').notNull().default('ST'),
   createdAt: timestamp('created_at').defaultNow(),
 });

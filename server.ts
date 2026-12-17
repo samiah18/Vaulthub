@@ -14,6 +14,7 @@ import {
   ActivityAction,
   PaymentTransaction,
   SubscriptionPlanCode,
+  UserRole,
 } from './src/types';
 import { isCloudSqlConfigured } from './src/db/index.ts';
 import { dbRepo, DbPaymentTransaction } from './src/db/repo.ts';
@@ -126,6 +127,7 @@ interface StoredUser extends StudentUser {
   passwordHash: string;
   passwordSalt: string;
   planCode: SubscriptionPlanCode;
+  role: UserRole;
 }
 
 interface StoredDocument extends VaultDocument {
@@ -234,6 +236,7 @@ function toPublicUser(user: StoredUser): StudentUser {
     studentId: user.studentId,
     fullName: user.fullName,
     email: user.email,
+    role: user.role || 'student',
     degreeProgram: user.degreeProgram,
     academicYear: user.academicYear,
     storageQuotaBytes: user.storageQuotaBytes,
@@ -410,6 +413,28 @@ async function startServer() {
     next();
   };
 
+  // Role-Based Access Control (RBAC): Admin-only middleware
+  const adminMiddleware = async (req: Request, res: Response, next: NextFunction) => {
+    const user = (req as any).user as StoredUser | undefined;
+    if (!user || user.role !== 'admin') {
+      if (user) {
+        await createAuditLog(
+          user,
+          'ADMIN_UNAUTHORIZED_ACCESS',
+          `Blocked non-admin access attempt to ${req.method} ${req.originalUrl}`,
+          req,
+          '',
+          undefined,
+          'FLAGGED'
+        );
+      }
+      return res.status(403).json({
+        detail: 'Administrator privileges are required to access this resource.',
+      });
+    }
+    next();
+  };
+
   const getAuthenticatedDbUser = async (
     user: StoredUser
   ): Promise<Awaited<ReturnType<typeof dbRepo.findUserByLogin>>> => {
@@ -528,6 +553,7 @@ async function startServer() {
           : '1st Year - Freshman',
       storageQuotaBytes: 500 * 1024 * 1024,
       planCode: 'free',
+      role: 'student',
       avatarInitials: initials,
       passwordHash: hashHex,
       passwordSalt: saltHex,
@@ -546,6 +572,7 @@ async function startServer() {
           academicYear: newUser.academicYear,
           storageQuotaBytes: newUser.storageQuotaBytes,
           planCode: 'free',
+          role: 'student',
           avatarInitials: initials,
         });
         newUser.id = String(dbUser.id);
@@ -672,6 +699,7 @@ async function startServer() {
           academicYear: dbUser.academicYear,
           storageQuotaBytes: Number(dbUser.storageQuotaBytes),
           planCode: (dbUser.planCode as SubscriptionPlanCode) || 'free',
+          role: dbUser.role === 'admin' ? 'admin' : 'student',
           avatarInitials: dbUser.avatarInitials,
           passwordHash: currentHash,
           passwordSalt: currentSalt,
@@ -1013,6 +1041,7 @@ async function startServer() {
         if (dbUser) {
           user.storageQuotaBytes = Number(dbUser.storageQuotaBytes);
           user.planCode = (dbUser.planCode as SubscriptionPlanCode) || 'free';
+          user.role = dbUser.role === 'admin' ? 'admin' : 'student';
           user.fullName = dbUser.fullName;
           user.email = dbUser.email;
           user.studentId = dbUser.studentId;
@@ -2563,6 +2592,420 @@ async function startServer() {
     }
   });
 
+  // =============================================================================
+  // 9b. Admin Console Endpoints (/api/admin/* — RBAC protected, zero file decryption)
+  // =============================================================================
+
+  app.get(
+    '/api/admin/overview/',
+    authMiddleware,
+    adminMiddleware,
+    async (_req: Request, res: Response) => {
+      try {
+        if (isCloudSqlConfigured()) {
+          const data = await dbRepo.getAdminDashboardData();
+          const totalUsers = data.users.length;
+          const totalAdmins = data.users.filter((u) => u.role === 'admin').length;
+          const totalStudents = totalUsers - totalAdmins;
+          const totalDocuments = data.documentsMeta.length;
+          const totalStorageUsedBytes = data.documentsMeta.reduce(
+            (acc, d) => acc + Number(d.fileSizeBytes || 0),
+            0
+          );
+          const totalStorageQuotaBytes = data.users.reduce(
+            (acc, u) => acc + Number(u.storageQuotaBytes || 0),
+            0
+          );
+          const paidTxns = data.transactions.filter((t) => t.status === 'PAID');
+          const totalPaidTransactions = paidTxns.length;
+          const totalPaidRevenueCentavos = paidTxns.reduce(
+            (acc, t) => acc + Number(t.amountCentavos || 0),
+            0
+          );
+          const flaggedEventsCount = data.activityLogs.filter(
+            (l) => l.status === 'FLAGGED'
+          ).length;
+
+          const planBreakdown = { free: 0, standard: 0, pro: 0 };
+          for (const u of data.users) {
+            if (u.role === 'admin') continue;
+            if (u.planCode === 'pro') planBreakdown.pro += 1;
+            else if (u.planCode === 'standard') planBreakdown.standard += 1;
+            else planBreakdown.free += 1;
+          }
+
+          return res.json({
+            totalUsers,
+            totalStudents,
+            totalAdmins,
+            totalDocuments,
+            totalStorageUsedBytes,
+            totalStorageQuotaBytes,
+            totalPaidTransactions,
+            totalPaidRevenueCentavos,
+            flaggedEventsCount,
+            planBreakdown,
+          });
+        }
+
+        const allUsers = Array.from(users.values());
+        const allDocs = Array.from(documents.values());
+        const allTxns = Array.from(memoryTransactions.values());
+        const totalAdmins = allUsers.filter((u) => u.role === 'admin').length;
+        const paidTxns = allTxns.filter((t) => t.status === 'PAID');
+        const planBreakdown = { free: 0, standard: 0, pro: 0 };
+        for (const u of allUsers) {
+          if (u.role === 'admin') continue;
+          if (u.planCode === 'pro') planBreakdown.pro += 1;
+          else if (u.planCode === 'standard') planBreakdown.standard += 1;
+          else planBreakdown.free += 1;
+        }
+
+        return res.json({
+          totalUsers: allUsers.length,
+          totalStudents: allUsers.length - totalAdmins,
+          totalAdmins,
+          totalDocuments: allDocs.length,
+          totalStorageUsedBytes: allDocs.reduce((acc, d) => acc + d.fileSizeBytes, 0),
+          totalStorageQuotaBytes: allUsers.reduce((acc, u) => acc + u.storageQuotaBytes, 0),
+          totalPaidTransactions: paidTxns.length,
+          totalPaidRevenueCentavos: paidTxns.reduce((acc, t) => acc + t.amountCentavos, 0),
+          flaggedEventsCount: activityLogs.filter((l) => l.status === 'FLAGGED').length,
+          planBreakdown,
+        });
+      } catch (err) {
+        console.error('[Admin Overview Error]', err);
+        return res.status(500).json({ detail: 'Failed to load admin overview statistics.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/admin/users/',
+    authMiddleware,
+    adminMiddleware,
+    async (_req: Request, res: Response) => {
+      try {
+        if (isCloudSqlConfigured()) {
+          const data = await dbRepo.getAdminDashboardData();
+          const usageByUser = new Map<number, { count: number; bytes: number }>();
+          for (const d of data.documentsMeta) {
+            const cur = usageByUser.get(d.userId) || { count: 0, bytes: 0 };
+            cur.count += 1;
+            cur.bytes += Number(d.fileSizeBytes || 0);
+            usageByUser.set(d.userId, cur);
+          }
+
+          return res.json(
+            data.users.map((u) => {
+              const stats = usageByUser.get(u.id) || { count: 0, bytes: 0 };
+              return {
+                id: String(u.id),
+                studentId: u.studentId,
+                fullName: u.fullName,
+                email: u.email,
+                role: u.role === 'admin' ? 'admin' : 'student',
+                degreeProgram: u.degreeProgram,
+                academicYear: u.academicYear,
+                planCode: (u.planCode as SubscriptionPlanCode) || 'free',
+                storageQuotaBytes: Number(u.storageQuotaBytes),
+                usedBytes: stats.bytes,
+                documentCount: stats.count,
+                avatarInitials: u.avatarInitials,
+                createdAt: u.createdAt ? new Date(u.createdAt).toISOString() : null,
+              };
+            })
+          );
+        }
+
+        const list = Array.from(users.values()).map((u) => {
+          const userDocs = Array.from(documents.values()).filter((d) => d.ownerId === u.id);
+          return {
+            id: u.id,
+            studentId: u.studentId,
+            fullName: u.fullName,
+            email: u.email,
+            role: u.role || 'student',
+            degreeProgram: u.degreeProgram,
+            academicYear: u.academicYear,
+            planCode: u.planCode || 'free',
+            storageQuotaBytes: u.storageQuotaBytes,
+            usedBytes: userDocs.reduce((acc, d) => acc + d.fileSizeBytes, 0),
+            documentCount: userDocs.length,
+            avatarInitials: u.avatarInitials,
+            createdAt: null,
+          };
+        });
+        return res.json(list);
+      } catch (err) {
+        console.error('[Admin Users Error]', err);
+        return res.status(500).json({ detail: 'Failed to load user directory.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/users/:id/plan/',
+    authMiddleware,
+    adminMiddleware,
+    async (req: Request, res: Response) => {
+      const adminUser = (req as any).user as StoredUser;
+      const targetId = req.params.id;
+      const planCode = typeof req.body?.planCode === 'string' ? req.body.planCode.trim() : '';
+      const plan = getPlanByCode(planCode);
+
+      if (!plan) {
+        return res.status(400).json({
+          detail: 'Invalid plan code. Choose free, standard, or pro.',
+        });
+      }
+
+      try {
+        if (isCloudSqlConfigured()) {
+          const numericId = Number(targetId);
+          if (!Number.isInteger(numericId)) {
+            return res.status(400).json({ detail: 'Invalid user ID.' });
+          }
+
+          const target = await dbRepo.findUserById(numericId);
+          if (!target) {
+            return res.status(404).json({ detail: 'User not found.' });
+          }
+
+          const updated = await dbRepo.adminUpdateUserPlan(
+            numericId,
+            plan.code,
+            plan.storageQuotaBytes
+          );
+          if (!updated) {
+            return res.status(404).json({ detail: 'User not found.' });
+          }
+
+          const memTarget = users.get(String(numericId));
+          if (memTarget) {
+            memTarget.planCode = plan.code;
+            memTarget.storageQuotaBytes = plan.storageQuotaBytes;
+            users.set(String(numericId), memTarget);
+          }
+
+          await createAuditLog(
+            adminUser,
+            'ADMIN_PLAN_UPDATE',
+            `Admin updated ${target.studentId} (${target.email}) to ${plan.name} (${formatBytes(plan.storageQuotaBytes)})`,
+            req
+          );
+
+          return res.json({
+            id: String(updated.id),
+            planCode: updated.planCode,
+            storageQuotaBytes: Number(updated.storageQuotaBytes),
+          });
+        }
+
+        const memTarget = users.get(targetId);
+        if (!memTarget) {
+          return res.status(404).json({ detail: 'User not found.' });
+        }
+        memTarget.planCode = plan.code;
+        memTarget.storageQuotaBytes = plan.storageQuotaBytes;
+        users.set(targetId, memTarget);
+
+        await createAuditLog(
+          adminUser,
+          'ADMIN_PLAN_UPDATE',
+          `Admin updated ${memTarget.studentId} (${memTarget.email}) to ${plan.name} (${formatBytes(plan.storageQuotaBytes)})`,
+          req
+        );
+
+        return res.json({
+          id: memTarget.id,
+          planCode: memTarget.planCode,
+          storageQuotaBytes: memTarget.storageQuotaBytes,
+        });
+      } catch (err) {
+        console.error('[Admin Plan Update Error]', err);
+        return res.status(500).json({ detail: 'Failed to update user storage plan.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/users/:id/',
+    authMiddleware,
+    adminMiddleware,
+    async (req: Request, res: Response) => {
+      const adminUser = (req as any).user as StoredUser;
+      const targetId = req.params.id;
+
+      if (targetId === adminUser.id) {
+        return res.status(400).json({
+          detail: 'You cannot delete your own administrator account from the Admin Console.',
+        });
+      }
+
+      try {
+        if (isCloudSqlConfigured()) {
+          const numericId = Number(targetId);
+          if (!Number.isInteger(numericId)) {
+            return res.status(400).json({ detail: 'Invalid user ID.' });
+          }
+
+          const target = await dbRepo.findUserById(numericId);
+          if (!target) {
+            return res.status(404).json({ detail: 'User not found.' });
+          }
+          if (target.role === 'admin') {
+            return res.status(403).json({
+              detail: 'Administrator accounts cannot be deleted via the Admin Console.',
+            });
+          }
+
+          await dbRepo.deleteUser(numericId);
+
+          for (const [sid, session] of sessions.entries()) {
+            if (session.userId === String(numericId)) {
+              sessions.delete(sid);
+            }
+          }
+          users.delete(String(numericId));
+
+          await createAuditLog(
+            adminUser,
+            'ADMIN_USER_DELETE',
+            `Admin deleted student account ${target.studentId} (${target.email}) and cascaded all records`,
+            req
+          );
+
+          return res.status(204).send();
+        }
+
+        const memTarget = users.get(targetId);
+        if (!memTarget) {
+          return res.status(404).json({ detail: 'User not found.' });
+        }
+        if (memTarget.role === 'admin') {
+          return res.status(403).json({
+            detail: 'Administrator accounts cannot be deleted via the Admin Console.',
+          });
+        }
+
+        for (const [docId, doc] of documents.entries()) {
+          if (doc.ownerId === targetId) documents.delete(docId);
+        }
+        for (const [sid, session] of sessions.entries()) {
+          if (session.userId === targetId) sessions.delete(sid);
+        }
+        users.delete(targetId);
+
+        await createAuditLog(
+          adminUser,
+          'ADMIN_USER_DELETE',
+          `Admin deleted student account ${memTarget.studentId} (${memTarget.email})`,
+          req
+        );
+
+        return res.status(204).send();
+      } catch (err) {
+        console.error('[Admin Delete User Error]', err);
+        return res.status(500).json({ detail: 'Failed to delete user account.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/admin/activity/',
+    authMiddleware,
+    adminMiddleware,
+    async (_req: Request, res: Response) => {
+      try {
+        if (isCloudSqlConfigured()) {
+          const data = await dbRepo.getAdminDashboardData();
+          const userMap = new Map(data.users.map((u) => [u.id, u]));
+          return res.json(
+            data.activityLogs.map((l) => {
+              const owner = l.userId ? userMap.get(l.userId) : undefined;
+              return {
+                id: l.id,
+                userId: l.userId ? String(l.userId) : '',
+                userEmail: owner?.email,
+                userFullName: owner?.fullName,
+                userStudentId: owner?.studentId,
+                timestamp: l.timestamp,
+                action: l.action,
+                details: l.details,
+                documentTitle: l.documentTitle || undefined,
+                category: l.category || undefined,
+                ipAddress: l.ipAddress,
+                clientDevice: l.clientDevice,
+                status: l.status === 'FLAGGED' ? 'FLAGGED' : 'SUCCESS',
+              };
+            })
+          );
+        }
+
+        const sorted = [...activityLogs].sort(
+          (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+        return res.json(
+          sorted.map((l) => {
+            const owner = users.get(l.userId);
+            return {
+              ...l,
+              userEmail: owner?.email,
+              userFullName: owner?.fullName,
+              userStudentId: owner?.studentId,
+            };
+          })
+        );
+      } catch (err) {
+        console.error('[Admin Activity Error]', err);
+        return res.status(500).json({ detail: 'Failed to load system activity logs.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/admin/transactions/',
+    authMiddleware,
+    adminMiddleware,
+    async (_req: Request, res: Response) => {
+      try {
+        if (isCloudSqlConfigured()) {
+          const data = await dbRepo.getAdminDashboardData();
+          const userMap = new Map(data.users.map((u) => [u.id, u]));
+          return res.json(
+            data.transactions.map((t) => {
+              const owner = userMap.get(t.userId);
+              return {
+                ...mapDbTransactionToPublic(t),
+                userId: String(t.userId),
+                userEmail: owner?.email,
+                userFullName: owner?.fullName,
+                userStudentId: owner?.studentId,
+              };
+            })
+          );
+        }
+
+        const list = Array.from(memoryTransactions.values())
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          .map((t) => {
+            const owner = users.get(t.userId);
+            return {
+              ...t,
+              userEmail: owner?.email,
+              userFullName: owner?.fullName,
+              userStudentId: owner?.studentId,
+            };
+          });
+        return res.json(list);
+      } catch (err) {
+        console.error('[Admin Transactions Error]', err);
+        return res.status(500).json({ detail: 'Failed to load payment transactions.' });
+      }
+    }
+  );
+
   // Catch-all JSON 404 for unmatched /api/* routes (prevents falling through to SPA/Vite)
   app.use('/api', (_req: Request, res: Response) => {
     return res.status(404).json({ detail: 'API endpoint not found.' });
@@ -2598,13 +3041,91 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
+  async function ensureAdminAccountProvisioned() {
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+    const adminFullName = (process.env.ADMIN_FULL_NAME || 'VaultHub Administrator').trim();
+
+    if (!adminEmail || !adminPassword) {
+      return;
+    }
+
+    const parts = adminFullName.split(/\s+/).filter(Boolean);
+    const initials =
+      parts.length >= 2
+        ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+        : adminFullName.slice(0, 2).toUpperCase();
+    const { hashHex, saltHex } = hashPassword(adminPassword);
+
+    if (isCloudSqlConfigured()) {
+      try {
+        const existing = await dbRepo.findUserByLogin(adminEmail);
+        if (existing) {
+          const updates: Parameters<typeof dbRepo.updateUser>[1] = {
+            role: 'admin',
+            fullName: adminFullName,
+            avatarInitials: initials,
+          };
+          if (!verifyPassword(adminPassword, existing.passwordHash, existing.passwordSalt)) {
+            updates.passwordHash = hashHex;
+            updates.passwordSalt = saltHex;
+          }
+          await dbRepo.updateUser(existing.id, updates);
+          console.log(`[RBAC] Verified administrator account (${adminEmail}).`);
+        } else {
+          await dbRepo.insertUser({
+            uid: 'adm-' + crypto.randomBytes(4).toString('hex'),
+            studentId: 'ADMIN-001',
+            fullName: adminFullName,
+            email: adminEmail,
+            passwordHash: hashHex,
+            passwordSalt: saltHex,
+            degreeProgram: 'System Administration',
+            academicYear: 'Administrator',
+            storageQuotaBytes: 5 * 1024 * 1024 * 1024,
+            planCode: 'pro',
+            role: 'admin',
+            avatarInitials: initials,
+          });
+          console.log(`[RBAC] Provisioned administrator account (${adminEmail}).`);
+        }
+      } catch (err) {
+        console.error('[RBAC] Failed to provision admin account in PostgreSQL:', err);
+      }
+    } else {
+      const adminId = 'adm-local-001';
+      users.set(adminId, {
+        id: adminId,
+        studentId: 'ADMIN-001',
+        fullName: adminFullName,
+        email: adminEmail,
+        role: 'admin',
+        degreeProgram: 'System Administration',
+        academicYear: 'Administrator',
+        storageQuotaBytes: 5 * 1024 * 1024 * 1024,
+        planCode: 'pro',
+        avatarInitials: initials,
+        passwordHash: hashHex,
+        passwordSalt: saltHex,
+      });
+      console.log(`[RBAC] Provisioned in-memory administrator account (${adminEmail}).`);
+    }
+  }
+
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`VaultHub full-stack server running at http://localhost:${PORT}`);
 
     if (isCloudSqlConfigured()) {
       console.log('PostgreSQL detected! Ensuring subscription plans catalog is initialized...');
-      dbRepo.ensureSubscriptionPlansSeeded().catch((error) => {
-        console.error('[PostgreSQL] Failed to initialize subscription plans:', error);
+      dbRepo
+        .ensureSubscriptionPlansSeeded()
+        .then(() => ensureAdminAccountProvisioned())
+        .catch((error) => {
+          console.error('[PostgreSQL] Failed to initialize startup data:', error);
+        });
+    } else {
+      ensureAdminAccountProvisioned().catch((error) => {
+        console.error('[RBAC] Startup admin provisioning error:', error);
       });
     }
   });

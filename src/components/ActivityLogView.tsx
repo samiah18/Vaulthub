@@ -57,6 +57,9 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
           'PROFILE_UPDATE',
           'PASSWORD_RESET_REQUESTED',
           'PASSWORD_RESET_COMPLETED',
+          'ADMIN_PLAN_UPDATE',
+          'ADMIN_USER_DELETE',
+          'ADMIN_UNAUTHORIZED_ACCESS',
         ].includes(log.action)
       ) {
         return false;

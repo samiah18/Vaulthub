@@ -22,6 +22,7 @@ import { AuthPage } from './components/AuthPage';
 import { ProfileView } from './components/ProfileView';
 import { CryptoInspectorModal } from './components/CryptoInspectorModal';
 import { SubscriptionView } from './components/SubscriptionView';
+import { AdminDashboardView } from './components/AdminDashboardView';
 
 export default function App() {
   const [user, setUser] = useState<StudentUser | null>(null);
@@ -81,6 +82,9 @@ export default function App() {
         const profile = await authApi.getProfile();
         if (isMounted && profile) {
           setUser(profile);
+          if (profile.role === 'admin') {
+            setCurrentView('admin');
+          }
           const [docs, activity] = await Promise.all([
             documentsApi.getDocuments(),
             activityApi.getActivityLogs(),
@@ -230,6 +234,7 @@ export default function App() {
 
   const handleLogin = async (selectedUser: StudentUser) => {
     setUser(selectedUser);
+    setCurrentView(selectedUser.role === 'admin' ? 'admin' : 'documents');
     await refreshVault();
     showToast(`Welcome back, ${selectedUser.fullName}!`);
   };
@@ -243,6 +248,7 @@ export default function App() {
     setUser(null);
     setDocuments([]);
     setLogs([]);
+    setCurrentView('documents');
     showToast('Signed out of VaultHub.');
   };
 
@@ -427,6 +433,14 @@ export default function App() {
               onUserUpdated={setUser}
               onRefreshVault={refreshVault}
               onToast={showToast}
+            />
+          )}
+
+          {/* Admin Console View (RBAC: Admin Role Only) */}
+          {currentView === 'admin' && user && user.role === 'admin' && (
+            <AdminDashboardView
+              currentAdminId={user.id}
+              onNotify={showToast}
             />
           )}
 

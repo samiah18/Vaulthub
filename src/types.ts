@@ -76,6 +76,8 @@ export interface VaultDocument {
   previewUrl?: string;
 }
 
+export type UserRole = 'student' | 'admin';
+
 export type ActivityAction = 
   | 'USER_REGISTER'
   | 'USER_LOGIN'
@@ -92,7 +94,10 @@ export type ActivityAction =
   | 'PAYMENT_INITIATED'
   | 'PAYMENT_SUCCESS'
   | 'PAYMENT_FAILED'
-  | 'SUBSCRIPTION_UPGRADE';
+  | 'SUBSCRIPTION_UPGRADE'
+  | 'ADMIN_PLAN_UPDATE'
+  | 'ADMIN_USER_DELETE'
+  | 'ADMIN_UNAUTHORIZED_ACCESS';
 
 export interface ActivityLog {
   id: string;
@@ -111,11 +116,59 @@ export interface StudentUser {
   studentId: string;
   fullName: string;
   email: string;
+  role?: UserRole;
   degreeProgram: string;
   academicYear: string;
   storageQuotaBytes: number; // e.g. 500 MB (524,288,000), 2 GB, or 5 GB
   planCode?: SubscriptionPlanCode;
   avatarInitials: string;
+}
+
+export interface AdminOverviewStats {
+  totalUsers: number;
+  totalStudents: number;
+  totalAdmins: number;
+  totalDocuments: number;
+  totalStorageUsedBytes: number;
+  totalStorageQuotaBytes: number;
+  totalPaidTransactions: number;
+  totalPaidRevenueCentavos: number;
+  flaggedEventsCount: number;
+  planBreakdown: {
+    free: number;
+    standard: number;
+    pro: number;
+  };
+}
+
+export interface AdminUserSummary {
+  id: string;
+  studentId: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  degreeProgram: string;
+  academicYear: string;
+  planCode: SubscriptionPlanCode;
+  storageQuotaBytes: number;
+  usedBytes: number;
+  documentCount: number;
+  avatarInitials: string;
+  createdAt?: string | null;
+}
+
+export interface AdminActivityLogItem extends ActivityLog {
+  userId: string;
+  userEmail?: string;
+  userFullName?: string;
+  userStudentId?: string;
+}
+
+export interface AdminTransactionItem extends PaymentTransaction {
+  userId: string;
+  userEmail?: string;
+  userFullName?: string;
+  userStudentId?: string;
 }
 
 export interface CryptoDetails {

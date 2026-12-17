@@ -15,6 +15,7 @@ export interface DbUser {
   academicYear: string;
   storageQuotaBytes: number;
   planCode: string;
+  role: string;
   avatarInitials: string;
   createdAt: Date | null;
 }
@@ -122,6 +123,7 @@ export const dbRepo = {
     academicYear: string;
     storageQuotaBytes?: number;
     planCode?: SubscriptionPlanCode;
+    role?: 'student' | 'admin';
     avatarInitials: string;
   }): Promise<DbUser> {
     const db = getDb();
@@ -139,6 +141,7 @@ export const dbRepo = {
           academicYear: data.academicYear,
           storageQuotaBytes: data.storageQuotaBytes || 524288000,
           planCode: data.planCode || 'free',
+          role: data.role || 'student',
           avatarInitials: data.avatarInitials,
         })
         .returning();
@@ -162,6 +165,7 @@ export const dbRepo = {
       passwordSalt: string;
       storageQuotaBytes: number;
       planCode: string;
+      role: string;
     }>
   ): Promise<DbUser | null> {
     const db = getDb();
@@ -705,6 +709,92 @@ export const dbRepo = {
         .returning();
 
       return { consumed: true, user: updatedUser || null };
+    });
+  },
+
+  async getAdminDashboardData() {
+    if (!isCloudSqlConfigured()) {
+      return {
+        users: [],
+        documentsMeta: [],
+        activityLogs: [],
+        transactions: [],
+      };
+    }
+
+    const db = getDb();
+    const [uList, dMeta, lList, tList] = await Promise.all([
+      db.select().from(schema.users).orderBy(desc(schema.users.createdAt)),
+      db
+        .select({
+          id: schema.vaultDocuments.id,
+          userId: schema.vaultDocuments.userId,
+          fileSizeBytes: schema.vaultDocuments.fileSizeBytes,
+          category: schema.vaultDocuments.category,
+        })
+        .from(schema.vaultDocuments),
+      db
+        .select()
+        .from(schema.activityLogs)
+        .orderBy(desc(schema.activityLogs.timestamp))
+        .limit(250),
+      db
+        .select()
+        .from(schema.paymentTransactions)
+        .orderBy(desc(schema.paymentTransactions.createdAt))
+        .limit(250),
+    ]);
+
+    return {
+      users: uList,
+      documentsMeta: dMeta,
+      activityLogs: lList,
+      transactions: tList,
+    };
+  },
+
+  async adminUpdateUserPlan(
+    userId: number,
+    planCode: SubscriptionPlanCode,
+    storageQuotaBytes: number
+  ): Promise<DbUser | null> {
+    if (!isCloudSqlConfigured()) return null;
+    const db = getDb();
+    await this.ensureSubscriptionPlansSeeded();
+    const nowIso = new Date().toISOString();
+
+    return db.transaction(async (tx) => {
+      const [updatedUser] = await tx
+        .update(schema.users)
+        .set({
+          planCode,
+          storageQuotaBytes,
+        })
+        .where(eq(schema.users.id, userId))
+        .returning();
+
+      if (!updatedUser) return null;
+
+      await tx
+        .insert(schema.userSubscriptions)
+        .values({
+          userId,
+          planCode,
+          status: 'ACTIVE',
+          startedAt: nowIso,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: schema.userSubscriptions.userId,
+          set: {
+            planCode,
+            status: 'ACTIVE',
+            startedAt: nowIso,
+            updatedAt: new Date(),
+          },
+        });
+
+      return updatedUser;
     });
   },
 

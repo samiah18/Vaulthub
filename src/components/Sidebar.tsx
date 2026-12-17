@@ -110,6 +110,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
           
           {/* Main Navigation Views */}
           <div className="space-y-1">
+            {user?.role === 'admin' && (
+              <button
+                onClick={() => handleNavClick('admin')}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  currentView === 'admin'
+                    ? 'bg-indigo-600 text-white font-semibold shadow-2xs'
+                    : 'bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100/80 font-semibold'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Admin Console</span>
+                </div>
+                <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                  currentView === 'admin' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-700'
+                }`}>
+                  RBAC
+                </span>
+              </button>
+            )}
+
             <button
               onClick={() => handleNavClick('documents', 'ALL')}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
