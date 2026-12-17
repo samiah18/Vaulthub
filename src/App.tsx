@@ -366,7 +366,12 @@ export default function App() {
             setSearchQuery('');
           }}
           onNavigateActivity={() => {
-            setCurrentView('activity');
+            if (user?.role === 'admin') {
+              setCurrentView('admin');
+              setAdminTab('activity');
+            } else {
+              setCurrentView('activity');
+            }
             setSearchQuery('');
           }}
           onNavigateStarred={() => {

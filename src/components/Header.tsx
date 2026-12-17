@@ -312,7 +312,7 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         <div className="flex items-center gap-2.5">
                           <Clock className="w-4 h-4 text-slate-500" />
-                          <span>Activity & Audit History</span>
+                          <span>{isAdmin ? 'Security Audit Logs' : 'Activity & Audit History'}</span>
                         </div>
                       </button>
                     )}

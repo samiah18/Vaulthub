@@ -264,22 +264,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const flaggedRecentLogs = logs.filter((l) => l.status === 'FLAGGED').slice(0, 6);
 
+  const tabHeading: Record<AdminTab, string> = {
+    overview: 'System Overview',
+    users: 'Users & Storage',
+    activity: 'Security Audit Logs',
+    transactions: 'Payment Oversight',
+    backup: 'Backup & Restore',
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Header */}
+      {/* Compact Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold uppercase tracking-wider mb-1.5">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>RBAC Administrator Console</span>
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            System Oversight & Security Monitoring
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Manage student quotas, monitor security audit trails, and verify payment transactions.
-          </p>
-        </div>
+        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+          {tabHeading[activeTab]}
+        </h1>
 
         <button
           type="button"
@@ -290,15 +289,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           <span>Refresh Data</span>
         </button>
-      </div>
-
-      {/* Zero Document Access Privacy Notice */}
-      <div className="bg-indigo-50/80 border border-indigo-200/80 rounded-2xl px-4 py-3 flex items-start gap-3 text-xs text-indigo-900">
-        <Lock className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-        <div>
-          <span className="font-bold">Least-Privilege Privacy Boundary:</span> Administrators can monitor user accounts, storage usage, payment records, and audit logs, but{' '}
-          <span className="font-semibold">cannot view, download, or decrypt any student&apos;s private AES-256-GCM documents</span> or password credentials.
-        </div>
       </div>
 
       {error && (

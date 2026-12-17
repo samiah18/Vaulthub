@@ -35,6 +35,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onLogout,
   onDeleteAccount,
 }) => {
+  const isAdmin = user.role === 'admin';
   // Individual field editing states
   const [editingField, setEditingField] = useState<string | null>(null);
 
@@ -440,29 +441,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           </div>
 
-          {/* Storage Quota (View-only) */}
-          <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="sm:w-1/3">
-              <span className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                <HardDrive className="w-3.5 h-3.5 text-slate-400" />
-                Allocated Vault Storage
-              </span>
-            </div>
+          {/* Storage Quota (Students Only) */}
+          {!isAdmin && (
+            <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="sm:w-1/3">
+                <span className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5 text-slate-400" />
+                  Allocated Vault Storage
+                </span>
+              </div>
 
-            <div className="sm:w-2/3 flex items-center justify-between">
-              <span className="text-xs font-mono font-semibold text-slate-800">
-                {formatBytes(totalUsedBytes)} used of {formatBytes(user.storageQuotaBytes)} (Academic Tier)
-              </span>
-              <span className="text-[11px] text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
-                Active
-              </span>
+              <div className="sm:w-2/3 flex items-center justify-between">
+                <span className="text-xs font-mono font-semibold text-slate-800">
+                  {formatBytes(totalUsedBytes)} used of {formatBytes(user.storageQuotaBytes)} (Academic Tier)
+                </span>
+                <span className="text-[11px] text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
+                  Active
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
         </div>
       </div>
 
-      {/* Danger Zone: Delete Account */}
+      {/* Danger Zone: Delete Account (Students Only — Admin accounts are protected) */}
+      {!isAdmin && (
       <div className="bg-white border border-rose-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-4">
         <div>
           <h2 className="text-base font-bold text-rose-700 flex items-center gap-2">
@@ -490,6 +494,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {isDeleteModalOpen && (
