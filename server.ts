@@ -2612,10 +2612,9 @@ async function startServer() {
             (acc, d) => acc + Number(d.fileSizeBytes || 0),
             0
           );
-          const totalStorageQuotaBytes = data.users.reduce(
-            (acc, u) => acc + Number(u.storageQuotaBytes || 0),
-            0
-          );
+          const totalStorageQuotaBytes = data.users
+            .filter((u) => u.role !== 'admin')
+            .reduce((acc, u) => acc + Number(u.storageQuotaBytes || 0), 0);
           const paidTxns = data.transactions.filter((t) => t.status === 'PAID');
           const totalPaidTransactions = paidTxns.length;
           const totalPaidRevenueCentavos = paidTxns.reduce(
@@ -2667,7 +2666,9 @@ async function startServer() {
           totalAdmins,
           totalDocuments: allDocs.length,
           totalStorageUsedBytes: allDocs.reduce((acc, d) => acc + d.fileSizeBytes, 0),
-          totalStorageQuotaBytes: allUsers.reduce((acc, u) => acc + u.storageQuotaBytes, 0),
+          totalStorageQuotaBytes: allUsers
+            .filter((u) => u.role !== 'admin')
+            .reduce((acc, u) => acc + u.storageQuotaBytes, 0),
           totalPaidTransactions: paidTxns.length,
           totalPaidRevenueCentavos: paidTxns.reduce((acc, t) => acc + t.amountCentavos, 0),
           flaggedEventsCount: activityLogs.filter((l) => l.status === 'FLAGGED').length,
@@ -3002,6 +3003,188 @@ async function startServer() {
       } catch (err) {
         console.error('[Admin Transactions Error]', err);
         return res.status(500).json({ detail: 'Failed to load payment transactions.' });
+      }
+    }
+  );
+
+  // Admin Encrypted Database Backup (AES-256-GCM + SHA-256 tamper-evident .vhbackup)
+  app.get(
+    '/api/admin/backup/',
+    authMiddleware,
+    adminMiddleware,
+    async (req: Request, res: Response) => {
+      const adminUser = (req as any).user as StoredUser;
+      try {
+        if (!isCloudSqlConfigured()) {
+          return res.status(400).json({
+            detail: 'Database backup requires an active PostgreSQL connection.',
+          });
+        }
+
+        const snapshot = await dbRepo.exportFullBackupSnapshot();
+        const plaintext = Buffer.from(JSON.stringify(snapshot), 'utf-8');
+        const encrypted = encryptDocument(plaintext);
+
+        const envelope = {
+          format: 'vaulthub-encrypted-backup-v1',
+          encryption: 'AES-256-GCM',
+          createdAt: snapshot.exportedAt,
+          createdBy: adminUser.email,
+          ivHex: encrypted.ivHex,
+          tagHex: encrypted.tagHex,
+          checksumSha256: encrypted.checksumSha256,
+          ciphertextBase64: encrypted.ciphertextBase64,
+        };
+
+        await createAuditLog(
+          adminUser,
+          'ADMIN_DB_BACKUP',
+          `Exported AES-256-GCM encrypted database backup (${snapshot.tables.users.length} users, ${snapshot.tables.vaultDocuments.length} documents, ${snapshot.tables.activityLogs.length} logs)`,
+          req
+        );
+
+        const fileName = `vaulthub-backup-${new Date().toISOString().slice(0, 10)}.vhbackup`;
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.setHeader('X-Checksum-SHA256', encrypted.checksumSha256);
+        return res.status(200).send(Buffer.from(JSON.stringify(envelope, null, 2), 'utf-8'));
+      } catch (err) {
+        console.error('[Admin Backup Error]', err);
+        return res.status(500).json({ detail: 'Failed to create encrypted database backup.' });
+      }
+    }
+  );
+
+  // Admin Atomic Database Restore (requires Admin password + GCM auth tag & SHA-256 verification)
+  app.post(
+    '/api/admin/restore/',
+    authMiddleware,
+    adminMiddleware,
+    upload.single('backup'),
+    async (req: Request, res: Response) => {
+      const adminUser = (req as any).user as StoredUser;
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const uploadedFile = (req as any).file as Express.Multer.File | undefined;
+
+      if (!isCloudSqlConfigured()) {
+        return res.status(400).json({
+          detail: 'Database restore requires an active PostgreSQL connection.',
+        });
+      }
+      if (!uploadedFile || !uploadedFile.buffer || uploadedFile.buffer.length === 0) {
+        return res.status(400).json({ detail: 'Please select a valid .vhbackup file to restore.' });
+      }
+      if (!password) {
+        return res.status(400).json({
+          detail: 'Please enter your administrator password to confirm database restore.',
+        });
+      }
+
+      try {
+        const dbAdmin = await getAuthenticatedDbUser(adminUser);
+        if (
+          !dbAdmin ||
+          !dbAdmin.passwordHash ||
+          !dbAdmin.passwordSalt ||
+          !verifyPassword(password, dbAdmin.passwordHash, dbAdmin.passwordSalt)
+        ) {
+          await createAuditLog(
+            adminUser,
+            'ADMIN_DB_RESTORE',
+            'Blocked database restore attempt due to incorrect administrator password',
+            req,
+            '',
+            undefined,
+            'FLAGGED'
+          );
+          return res.status(403).json({
+            detail: 'Incorrect administrator password. Database restore cancelled.',
+          });
+        }
+
+        let envelope: any;
+        try {
+          envelope = JSON.parse(uploadedFile.buffer.toString('utf-8'));
+        } catch {
+          return res.status(400).json({
+            detail: 'Invalid backup file. The file is not a valid VaultHub .vhbackup archive.',
+          });
+        }
+
+        if (
+          !envelope ||
+          envelope.format !== 'vaulthub-encrypted-backup-v1' ||
+          typeof envelope.ciphertextBase64 !== 'string' ||
+          typeof envelope.ivHex !== 'string' ||
+          typeof envelope.tagHex !== 'string' ||
+          typeof envelope.checksumSha256 !== 'string'
+        ) {
+          return res.status(400).json({
+            detail: 'Unsupported or malformed VaultHub backup envelope.',
+          });
+        }
+
+        let decryptedBuf: Buffer;
+        try {
+          decryptedBuf = decryptDocument(
+            envelope.ciphertextBase64,
+            envelope.ivHex,
+            envelope.tagHex
+          );
+        } catch {
+          await createAuditLog(
+            adminUser,
+            'ADMIN_DB_RESTORE',
+            'Rejected tampered or corrupted .vhbackup file (AES-256-GCM authentication failed)',
+            req,
+            '',
+            undefined,
+            'FLAGGED'
+          );
+          return res.status(400).json({
+            detail:
+              'Backup integrity check failed. The file may be corrupted, tampered with, or encrypted with a different key.',
+          });
+        }
+
+        const computedChecksum = computeSha256(decryptedBuf);
+        if (computedChecksum !== envelope.checksumSha256) {
+          await createAuditLog(
+            adminUser,
+            'ADMIN_DB_RESTORE',
+            'Rejected backup file due to SHA-256 checksum mismatch',
+            req,
+            '',
+            undefined,
+            'FLAGGED'
+          );
+          return res.status(400).json({
+            detail: 'Backup SHA-256 checksum mismatch. Restore aborted.',
+          });
+        }
+
+        const snapshot = JSON.parse(decryptedBuf.toString('utf-8'));
+        const counts = await dbRepo.restoreFullBackupSnapshot(snapshot);
+        await dbRepo.ensureSubscriptionPlansSeeded();
+        await ensureAdminAccountProvisioned();
+
+        await createAuditLog(
+          adminUser,
+          'ADMIN_DB_RESTORE',
+          `Restored PostgreSQL database from verified backup (${counts.users} users, ${counts.vaultDocuments} documents, ${counts.activityLogs} logs)`,
+          req
+        );
+
+        return res.status(200).json({
+          detail: 'Database restored successfully from verified encrypted backup.',
+          restoredAt: new Date().toISOString(),
+          counts,
+        });
+      } catch (err: any) {
+        console.error('[Admin Restore Error]', err);
+        return res.status(500).json({
+          detail: err?.message || 'Database restore failed and was safely rolled back.',
+        });
       }
     }
   );

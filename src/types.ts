@@ -97,7 +97,9 @@ export type ActivityAction =
   | 'SUBSCRIPTION_UPGRADE'
   | 'ADMIN_PLAN_UPDATE'
   | 'ADMIN_USER_DELETE'
-  | 'ADMIN_UNAUTHORIZED_ACCESS';
+  | 'ADMIN_UNAUTHORIZED_ACCESS'
+  | 'ADMIN_DB_BACKUP'
+  | 'ADMIN_DB_RESTORE';
 
 export interface ActivityLog {
   id: string;
@@ -169,6 +171,20 @@ export interface AdminTransactionItem extends PaymentTransaction {
   userEmail?: string;
   userFullName?: string;
   userStudentId?: string;
+}
+
+export interface AdminRestoreResult {
+  detail: string;
+  restoredAt: string;
+  counts: {
+    subscriptionPlans: number;
+    users: number;
+    userSubscriptions: number;
+    vaultDocuments: number;
+    paymentTransactions: number;
+    activityLogs: number;
+    passwordResetTokens: number;
+  };
 }
 
 export interface CryptoDetails {

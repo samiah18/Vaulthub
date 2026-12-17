@@ -15,18 +15,23 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  Database,
+  Upload,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import {
   AdminOverviewStats,
   AdminUserSummary,
   AdminActivityLogItem,
   AdminTransactionItem,
+  AdminRestoreResult,
   SubscriptionPlanCode,
 } from '../types';
 import { adminApi } from '../api';
 import { formatBytes, formatDate } from '../utils/formatters';
 
-export type AdminTab = 'overview' | 'users' | 'activity' | 'transactions';
+export type AdminTab = 'overview' | 'users' | 'activity' | 'transactions' | 'backup';
 
 interface AdminDashboardViewProps {
   currentAdminId: string;
@@ -62,6 +67,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<AdminUserSummary | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState(false);
+
+  // Backup & Restore state
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [backupFile, setBackupFile] = useState<File | null>(null);
+  const [restorePassword, setRestorePassword] = useState('');
+  const [showRestorePassword, setShowRestorePassword] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreResult, setRestoreResult] = useState<AdminRestoreResult | null>(null);
 
   const loadAllAdminData = useCallback(async () => {
     setIsLoading(true);
@@ -131,6 +145,49 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
   };
 
+  const handleDownloadBackup = async () => {
+    setIsBackingUp(true);
+    try {
+      const res = await adminApi.downloadBackup();
+      onNotify(`Encrypted database backup downloaded (${res.fileName}).`);
+      const lList = await adminApi.getActivityLogs();
+      setLogs(lList);
+    } catch (err: any) {
+      onNotify(err?.message || 'Failed to generate encrypted backup.');
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleRestoreDatabase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!backupFile) {
+      setRestoreError('Please choose a .vhbackup file first.');
+      return;
+    }
+    if (!restorePassword) {
+      setRestoreError('Please enter your administrator password to confirm restore.');
+      return;
+    }
+
+    setRestoreError(null);
+    setRestoreResult(null);
+    setIsRestoring(true);
+    try {
+      const result = await adminApi.restoreBackup(backupFile, restorePassword);
+      setRestoreResult(result);
+      setBackupFile(null);
+      setRestorePassword('');
+      setShowRestorePassword(false);
+      onNotify('Database restored successfully from verified backup!');
+      await loadAllAdminData();
+    } catch (err: any) {
+      setRestoreError(err?.message || 'Failed to restore database.');
+    } finally {
+      setIsRestoring(false);
+    }
+  };
+
   const handleExportLogsCsv = () => {
     const headers = ['Timestamp', 'Status', 'Action', 'Student ID', 'Email', 'Details', 'IP Address'];
     const rows = filteredLogs.map((l) => [
@@ -184,7 +241,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       return false;
     if (
       logFilter === 'ADMIN' &&
-      !['ADMIN_PLAN_UPDATE', 'ADMIN_USER_DELETE', 'ADMIN_UNAUTHORIZED_ACCESS'].includes(l.action)
+      ![
+        'ADMIN_PLAN_UPDATE',
+        'ADMIN_USER_DELETE',
+        'ADMIN_UNAUTHORIZED_ACCESS',
+        'ADMIN_DB_BACKUP',
+        'ADMIN_DB_RESTORE',
+      ].includes(l.action)
     )
       return false;
 
@@ -252,6 +315,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           { id: 'users' as AdminTab, label: `Users & Storage (${users.length})`, icon: Users },
           { id: 'activity' as AdminTab, label: `Security Audit Logs (${logs.length})`, icon: Activity },
           { id: 'transactions' as AdminTab, label: `Payments (${transactions.length})`, icon: CreditCard },
+          { id: 'backup' as AdminTab, label: 'Backup & Restore', icon: Database },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -423,30 +487,44 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {u.role}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-slate-700">{u.documentCount}</td>
+                      <td className="px-4 py-3 font-mono text-slate-700">
+                        {u.role === 'admin' ? <span className="text-slate-400">—</span> : u.documentCount}
+                      </td>
                       <td className="px-4 py-3 min-w-[160px]">
-                        <div className="flex justify-between text-[11px] text-slate-600 mb-1">
-                          <span>{formatBytes(u.usedBytes)}</span>
-                          <span>{formatBytes(u.storageQuotaBytes)}</span>
-                        </div>
-                        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${pct > 85 ? 'bg-rose-500' : 'bg-indigo-600'}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
+                        {u.role === 'admin' ? (
+                          <span className="text-[11px] text-slate-400 italic">No personal vault</span>
+                        ) : (
+                          <>
+                            <div className="flex justify-between text-[11px] text-slate-600 mb-1">
+                              <span>{formatBytes(u.usedBytes)}</span>
+                              <span>{formatBytes(u.storageQuotaBytes)}</span>
+                            </div>
+                            <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${pct > 85 ? 'bg-rose-500' : 'bg-indigo-600'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </>
+                        )}
                       </td>
                       <td className="px-4 py-3">
-                        <select
-                          value={u.planCode}
-                          disabled={updatingUserId === u.id || u.role === 'admin'}
-                          onChange={(e) => handlePlanChange(u, e.target.value as SubscriptionPlanCode)}
-                          className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 disabled:opacity-50 cursor-pointer"
-                        >
-                          <option value="free">Free (500 MB)</option>
-                          <option value="standard">Standard (2 GB)</option>
-                          <option value="pro">Pro (5 GB)</option>
-                        </select>
+                        {u.role === 'admin' ? (
+                          <span className="inline-flex px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-medium">
+                            N/A (System Role)
+                          </span>
+                        ) : (
+                          <select
+                            value={u.planCode}
+                            disabled={updatingUserId === u.id}
+                            onChange={(e) => handlePlanChange(u, e.target.value as SubscriptionPlanCode)}
+                            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 disabled:opacity-50 cursor-pointer"
+                          >
+                            <option value="free">Free (500 MB)</option>
+                            <option value="standard">Standard (2 GB)</option>
+                            <option value="pro">Pro (5 GB)</option>
+                          </select>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {u.role === 'admin' || isSelf ? (
@@ -630,6 +708,156 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 5: ENCRYPTED BACKUP & RESTORE */}
+      {activeTab === 'backup' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Card 1: Create Encrypted Backup */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-5 flex flex-col justify-between">
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
+                    <Database className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">Encrypted Database Backup</h2>
+                    <p className="text-xs text-slate-500">
+                      Export all 7 PostgreSQL tables into a tamper-evident archive
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold uppercase shrink-0">
+                  AES-256-GCM
+                </span>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-2 text-xs text-slate-600">
+                <p className="font-semibold text-slate-800">Included Tables (Strict FK Snapshot):</p>
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] text-slate-700">
+                  <span>• users</span>
+                  <span>• vault_documents</span>
+                  <span>• activity_logs</span>
+                  <span>• subscription_plans</span>
+                  <span>• user_subscriptions</span>
+                  <span>• payment_transactions</span>
+                  <span>• password_reset_tokens</span>
+                </div>
+                <p className="text-[11px] text-slate-500 pt-1">
+                  Wrapped with AES-256-GCM authentication tag + SHA-256 checksum so any modification to the <span className="font-mono">.vhbackup</span> file is detected on restore.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isBackingUp}
+              onClick={handleDownloadBackup}
+              className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isBackingUp ? 'Encrypting & Exporting...' : 'Download Encrypted Backup (.vhbackup)'}</span>
+            </button>
+          </div>
+
+          {/* Card 2: Restore Database */}
+          <div className="bg-white border border-rose-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center">
+                <Upload className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Restore Database from Backup</h2>
+                <p className="text-xs text-slate-500">
+                  Atomically restores all tables after verifying integrity &amp; admin password
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                <strong>Destructive Action:</strong> Restoring replaces current PostgreSQL records with the backup snapshot inside an atomic transaction (automatically rolls back if any error occurs).
+              </span>
+            </div>
+
+            {restoreError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
+                <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>{restoreError}</span>
+              </div>
+            )}
+
+            {restoreResult && (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-700">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{restoreResult.detail}</span>
+                </div>
+                <div className="text-[11px] font-mono text-emerald-800">
+                  Restored: {restoreResult.counts.users} users · {restoreResult.counts.vaultDocuments} documents · {restoreResult.counts.activityLogs} logs · {restoreResult.counts.paymentTransactions} transactions
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleRestoreDatabase} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Encrypted Backup File (.vhbackup)
+                </label>
+                <input
+                  type="file"
+                  accept=".vhbackup,.json"
+                  disabled={isRestoring}
+                  onChange={(e) => {
+                    setBackupFile(e.target.files?.[0] || null);
+                    setRestoreError(null);
+                  }}
+                  className="w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 border border-slate-200 rounded-xl p-1.5 bg-slate-50 cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Administrator Password (Required)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showRestorePassword ? 'text' : 'password'}
+                    required
+                    disabled={isRestoring}
+                    placeholder="Enter administrator password to confirm"
+                    value={restorePassword}
+                    onChange={(e) => {
+                      setRestorePassword(e.target.value);
+                      if (restoreError) setRestoreError(null);
+                    }}
+                    className="w-full px-3.5 py-2.5 pr-10 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:border-rose-500 font-mono"
+                  />
+                  <button
+                    type="button"
+                    disabled={isRestoring}
+                    onClick={() => setShowRestorePassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                    title={showRestorePassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showRestorePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isRestoring || !backupFile || !restorePassword}
+                className="w-full py-3 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                <Lock className="w-4 h-4" />
+                <span>{isRestoring ? 'Verifying & Restoring...' : 'Verify & Restore Database'}</span>
+              </button>
+            </form>
+          </div>
         </div>
       )}
 

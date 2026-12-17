@@ -7,6 +7,8 @@ import {
   verifyPassword,
   needsPasswordRehash,
   computeSha256,
+  encryptDocument,
+  decryptDocument,
   PBKDF2_ITERATIONS,
   LEGACY_PBKDF2_ITERATIONS,
 } from '../src/utils/crypto';
@@ -228,5 +230,27 @@ describe('VaultHub RBAC (Admin Console Access Control)', () => {
     assert.equal(canAccessAdmin('student'), false);
     assert.equal(canAccessAdmin(undefined), false);
     assert.equal(sanitizeRegisteredRole('admin'), 'student');
+  });
+
+  it('encrypts database backups with AES-256-GCM + SHA-256 and rejects tampered .vhbackup payloads', () => {
+    const sampleSnapshot = {
+      format: 'vaulthub-backup-v1',
+      exportedAt: new Date().toISOString(),
+      tables: { users: [{ id: 1, email: 'student@univ.edu', role: 'student' }] },
+    };
+    const plaintext = Buffer.from(JSON.stringify(sampleSnapshot), 'utf-8');
+    const encrypted = encryptDocument(plaintext);
+
+    // Valid decrypt & SHA-256 verification
+    const decrypted = decryptDocument(encrypted.ciphertextBase64, encrypted.ivHex, encrypted.tagHex);
+    assert.equal(computeSha256(decrypted), encrypted.checksumSha256);
+    assert.deepEqual(JSON.parse(decrypted.toString('utf-8')), sampleSnapshot);
+
+    // Tamper 1 bit of encrypted backup ciphertext — must throw
+    const tamperedBuf = Buffer.from(encrypted.ciphertextBase64, 'base64');
+    tamperedBuf[0] ^= 0x01;
+    assert.throws(() => {
+      decryptDocument(tamperedBuf.toString('base64'), encrypted.ivHex, encrypted.tagHex);
+    });
   });
 });

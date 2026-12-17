@@ -60,6 +60,8 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs }) => {
           'ADMIN_PLAN_UPDATE',
           'ADMIN_USER_DELETE',
           'ADMIN_UNAUTHORIZED_ACCESS',
+          'ADMIN_DB_BACKUP',
+          'ADMIN_DB_RESTORE',
         ].includes(log.action)
       ) {
         return false;

@@ -16,7 +16,8 @@ import {
   Activity,
   Lock,
   User,
-  LogOut
+  LogOut,
+  Database
 } from 'lucide-react';
 import { DocumentCategory, StudentUser, VaultDocument } from '../types';
 import { formatBytes } from '../utils/formatters';
@@ -81,6 +82,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { id: 'users', label: 'Users & Storage', icon: <Users className="w-4 h-4" /> },
       { id: 'activity', label: 'Security Audit Logs', icon: <Activity className="w-4 h-4" /> },
       { id: 'transactions', label: 'Payment Oversight', icon: <CreditCard className="w-4 h-4" /> },
+      { id: 'backup', label: 'Backup & Restore', icon: <Database className="w-4 h-4" /> },
     ];
 
     return (

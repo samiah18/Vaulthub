@@ -798,6 +798,232 @@ export const dbRepo = {
     });
   },
 
+  async exportFullBackupSnapshot() {
+    if (!isCloudSqlConfigured()) {
+      throw new Error('PostgreSQL is not configured.');
+    }
+    const db = getDb();
+    const [
+      subscriptionPlansRows,
+      usersRows,
+      userSubscriptionsRows,
+      vaultDocumentsRows,
+      paymentTransactionsRows,
+      activityLogsRows,
+      passwordResetTokensRows,
+    ] = await Promise.all([
+      db.select().from(schema.subscriptionPlans),
+      db.select().from(schema.users),
+      db.select().from(schema.userSubscriptions),
+      db.select().from(schema.vaultDocuments),
+      db.select().from(schema.paymentTransactions),
+      db.select().from(schema.activityLogs),
+      db.select().from(schema.passwordResetTokens),
+    ]);
+
+    return {
+      format: 'vaulthub-backup-v1' as const,
+      exportedAt: new Date().toISOString(),
+      tables: {
+        subscriptionPlans: subscriptionPlansRows,
+        users: usersRows,
+        userSubscriptions: userSubscriptionsRows,
+        vaultDocuments: vaultDocumentsRows,
+        paymentTransactions: paymentTransactionsRows,
+        activityLogs: activityLogsRows,
+        passwordResetTokens: passwordResetTokensRows,
+      },
+    };
+  },
+
+  async restoreFullBackupSnapshot(snapshot: {
+    format: string;
+    exportedAt: string;
+    tables: {
+      subscriptionPlans?: any[];
+      users?: any[];
+      userSubscriptions?: any[];
+      vaultDocuments?: any[];
+      paymentTransactions?: any[];
+      activityLogs?: any[];
+      passwordResetTokens?: any[];
+    };
+  }) {
+    if (!isCloudSqlConfigured()) {
+      throw new Error('PostgreSQL is not configured.');
+    }
+    if (!snapshot || snapshot.format !== 'vaulthub-backup-v1' || !snapshot.tables) {
+      throw new Error('Invalid VaultHub backup snapshot format.');
+    }
+
+    const db = getDb();
+    const t = snapshot.tables;
+    const toDateOrNull = (val: any) => (val ? new Date(val) : null);
+
+    return db.transaction(async (tx) => {
+      await tx.execute(
+        sql`TRUNCATE TABLE password_reset_tokens, activity_logs, payment_transactions, vault_documents, user_subscriptions, users, subscription_plans RESTART IDENTITY CASCADE`
+      );
+
+      const plans = Array.isArray(t.subscriptionPlans) ? t.subscriptionPlans : [];
+      if (plans.length > 0) {
+        await tx.insert(schema.subscriptionPlans).values(
+          plans.map((p) => ({
+            code: p.code,
+            name: p.name,
+            description: p.description,
+            storageQuotaBytes: Number(p.storageQuotaBytes),
+            priceCentavos: Number(p.priceCentavos),
+            currency: p.currency || 'PHP',
+            billingCycle: p.billingCycle || 'one-time',
+            isActive: p.isActive !== false,
+            createdAt: toDateOrNull(p.createdAt) || new Date(),
+          }))
+        );
+      }
+
+      const restoredUsers = Array.isArray(t.users) ? t.users : [];
+      if (restoredUsers.length > 0) {
+        await tx.insert(schema.users).values(
+          restoredUsers.map((u) => ({
+            id: Number(u.id),
+            uid: u.uid,
+            studentId: u.studentId,
+            fullName: u.fullName,
+            email: u.email,
+            passwordHash: u.passwordHash || '',
+            passwordSalt: u.passwordSalt || '',
+            degreeProgram: u.degreeProgram,
+            academicYear: u.academicYear,
+            storageQuotaBytes: Number(u.storageQuotaBytes),
+            planCode: u.planCode || 'free',
+            role: u.role === 'admin' ? 'admin' : 'student',
+            avatarInitials: u.avatarInitials || 'ST',
+            createdAt: toDateOrNull(u.createdAt) || new Date(),
+          }))
+        );
+      }
+
+      const subs = Array.isArray(t.userSubscriptions) ? t.userSubscriptions : [];
+      if (subs.length > 0) {
+        await tx.insert(schema.userSubscriptions).values(
+          subs.map((s) => ({
+            id: Number(s.id),
+            userId: Number(s.userId),
+            planCode: s.planCode,
+            status: s.status || 'ACTIVE',
+            startedAt: s.startedAt,
+            expiresAt: s.expiresAt || null,
+            updatedAt: toDateOrNull(s.updatedAt) || new Date(),
+          }))
+        );
+      }
+
+      const docs = Array.isArray(t.vaultDocuments) ? t.vaultDocuments : [];
+      if (docs.length > 0) {
+        await tx.insert(schema.vaultDocuments).values(
+          docs.map((d) => ({
+            id: d.id,
+            userId: Number(d.userId),
+            title: d.title,
+            category: d.category,
+            fileName: d.fileName,
+            fileSizeBytes: Number(d.fileSizeBytes),
+            fileType: d.fileType,
+            uploadDate: d.uploadDate,
+            lastAccessedDate: d.lastAccessedDate || null,
+            isStarred: Boolean(d.isStarred),
+            encryptionMethod: d.encryptionMethod || 'AES-256-GCM',
+            checksumSha256: d.checksumSha256,
+            issuingAuthority: d.issuingAuthority,
+            academicYear: d.academicYear || null,
+            status: d.status || 'Encrypted',
+            description: d.description || null,
+            previewUrl: d.previewUrl || null,
+            ciphertextBase64: d.ciphertextBase64,
+            encryptionIvHex: d.encryptionIvHex,
+            encryptionTagHex: d.encryptionTagHex,
+            createdAt: toDateOrNull(d.createdAt) || new Date(),
+          }))
+        );
+      }
+
+      const txns = Array.isArray(t.paymentTransactions) ? t.paymentTransactions : [];
+      if (txns.length > 0) {
+        await tx.insert(schema.paymentTransactions).values(
+          txns.map((pt) => ({
+            id: pt.id,
+            userId: Number(pt.userId),
+            planCode: pt.planCode,
+            referenceNumber: pt.referenceNumber,
+            xenditSessionId: pt.xenditSessionId || null,
+            xenditPaymentId: pt.xenditPaymentId || null,
+            xenditPaymentRequestId: pt.xenditPaymentRequestId || null,
+            amountCentavos: Number(pt.amountCentavos),
+            currency: pt.currency || 'PHP',
+            paymentMethod: pt.paymentMethod || null,
+            status: pt.status || 'PENDING',
+            checkoutUrl: pt.checkoutUrl || null,
+            expiresAt: pt.expiresAt || null,
+            paidAt: pt.paidAt || null,
+            createdAt: pt.createdAt,
+          }))
+        );
+      }
+
+      const logs = Array.isArray(t.activityLogs) ? t.activityLogs : [];
+      if (logs.length > 0) {
+        await tx.insert(schema.activityLogs).values(
+          logs.map((l) => ({
+            id: l.id,
+            userId: l.userId != null ? Number(l.userId) : null,
+            timestamp: l.timestamp,
+            action: l.action,
+            details: l.details,
+            documentTitle: l.documentTitle || null,
+            category: l.category || null,
+            ipAddress: l.ipAddress,
+            clientDevice: l.clientDevice,
+            status: l.status || 'SUCCESS',
+            createdAt: toDateOrNull(l.createdAt) || new Date(),
+          }))
+        );
+      }
+
+      const resets = Array.isArray(t.passwordResetTokens) ? t.passwordResetTokens : [];
+      if (resets.length > 0) {
+        await tx.insert(schema.passwordResetTokens).values(
+          resets.map((r) => ({
+            id: r.id,
+            userId: Number(r.userId),
+            tokenHash: r.tokenHash,
+            expiresAt: r.expiresAt,
+            usedAt: r.usedAt || null,
+            createdAt: r.createdAt,
+          }))
+        );
+      }
+
+      // Sync PostgreSQL serial sequences so future inserts never collide with restored IDs
+      await tx.execute(
+        sql`SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1), (SELECT COUNT(*) > 0 FROM users))`
+      );
+      await tx.execute(
+        sql`SELECT setval(pg_get_serial_sequence('user_subscriptions', 'id'), COALESCE((SELECT MAX(id) FROM user_subscriptions), 1), (SELECT COUNT(*) > 0 FROM user_subscriptions))`
+      );
+
+      return {
+        subscriptionPlans: plans.length,
+        users: restoredUsers.length,
+        userSubscriptions: subs.length,
+        vaultDocuments: docs.length,
+        paymentTransactions: txns.length,
+        activityLogs: logs.length,
+        passwordResetTokens: resets.length,
+      };
+    });
+  },
+
   async getAllRecords() {
     if (!isCloudSqlConfigured()) return { users: [], documents: [], activityLogs: [] };
     try {

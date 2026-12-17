@@ -4,6 +4,7 @@ import {
   AdminUserSummary,
   AdminActivityLogItem,
   AdminTransactionItem,
+  AdminRestoreResult,
   SubscriptionPlanCode,
 } from '../types';
 
@@ -37,5 +38,17 @@ export const adminApi = {
 
   async getTransactions(): Promise<AdminTransactionItem[]> {
     return apiClient.get<AdminTransactionItem[]>('/admin/transactions/');
+  },
+
+  async downloadBackup(): Promise<{ fileName: string; checksumSHA256?: string }> {
+    const res = await apiClient.download('/admin/backup/', 'vaulthub-backup.vhbackup');
+    return { fileName: res.fileName, checksumSHA256: res.checksumSHA256 };
+  },
+
+  async restoreBackup(file: File, password: string): Promise<AdminRestoreResult> {
+    const formData = new FormData();
+    formData.append('backup', file);
+    formData.append('password', password);
+    return apiClient.upload<AdminRestoreResult>('/admin/restore/', formData);
   },
 };
