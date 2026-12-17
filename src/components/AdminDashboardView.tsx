@@ -26,18 +26,27 @@ import {
 import { adminApi } from '../api';
 import { formatBytes, formatDate } from '../utils/formatters';
 
+export type AdminTab = 'overview' | 'users' | 'activity' | 'transactions';
+
 interface AdminDashboardViewProps {
   currentAdminId: string;
   onNotify: (message: string) => void;
+  activeTab?: AdminTab;
+  onTabChange?: (tab: AdminTab) => void;
 }
-
-type AdminTab = 'overview' | 'users' | 'activity' | 'transactions';
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   currentAdminId,
   onNotify,
+  activeTab: controlledTab,
+  onTabChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [internalTab, setInternalTab] = useState<AdminTab>('overview');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (tab: AdminTab) => {
+    setInternalTab(tab);
+    onTabChange?.(tab);
+  };
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

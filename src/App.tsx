@@ -22,7 +22,7 @@ import { AuthPage } from './components/AuthPage';
 import { ProfileView } from './components/ProfileView';
 import { CryptoInspectorModal } from './components/CryptoInspectorModal';
 import { SubscriptionView } from './components/SubscriptionView';
-import { AdminDashboardView } from './components/AdminDashboardView';
+import { AdminDashboardView, AdminTab } from './components/AdminDashboardView';
 
 export default function App() {
   const [user, setUser] = useState<StudentUser | null>(null);
@@ -32,6 +32,7 @@ export default function App() {
 
   // Navigation state
   const [currentView, setCurrentView] = useState<string>('documents');
+  const [adminTab, setAdminTab] = useState<AdminTab>('overview');
   const [selectedCategory, setSelectedCategory] = useState<DocumentCategory | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
@@ -337,6 +338,8 @@ export default function App() {
         }}
         documents={documents}
         user={user}
+        adminTab={adminTab}
+        onSelectAdminTab={setAdminTab}
         onOpenUpload={() => setIsUploadOpen(true)}
         onOpenSecurity={() => setIsSecurityModalOpen(true)}
         onOpenAuth={() => setIsAuthModalOpen(true)}
@@ -441,6 +444,8 @@ export default function App() {
             <AdminDashboardView
               currentAdminId={user.id}
               onNotify={showToast}
+              activeTab={adminTab}
+              onTabChange={setAdminTab}
             />
           )}
 

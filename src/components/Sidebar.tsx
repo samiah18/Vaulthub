@@ -12,10 +12,15 @@ import {
   ShieldCheck, 
   Plus, 
   Layers,
-  Database
+  Users,
+  Activity,
+  Lock,
+  User,
+  LogOut
 } from 'lucide-react';
 import { DocumentCategory, StudentUser, VaultDocument } from '../types';
 import { formatBytes } from '../utils/formatters';
+import { AdminTab } from './AdminDashboardView';
 
 interface SidebarProps {
   currentView: string;
@@ -24,6 +29,8 @@ interface SidebarProps {
   onSelectCategory: (category: DocumentCategory | 'ALL') => void;
   documents: VaultDocument[];
   user: StudentUser | null;
+  adminTab?: AdminTab;
+  onSelectAdminTab?: (tab: AdminTab) => void;
   onOpenUpload: () => void;
   onOpenSecurity: () => void;
   onOpenAuth?: () => void;
@@ -39,11 +46,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectCategory,
   documents,
   user,
+  adminTab = 'overview',
+  onSelectAdminTab,
   onOpenUpload,
   onOpenSecurity,
+  onLogout,
   isMobileOpen,
   onCloseMobile,
 }) => {
+  const isAdmin = user?.role === 'admin';
   const totalUsedBytes = documents.reduce((acc, doc) => acc + doc.fileSizeBytes, 0);
   const totalQuota = user?.storageQuotaBytes || 500 * 1024 * 1024;
   const storagePercent = Math.min(100, Math.round((totalUsedBytes / totalQuota) * 100));
@@ -63,6 +74,143 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onSelectCategory(cat);
     onCloseMobile();
   };
+
+  if (isAdmin) {
+    const adminNavItems: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
+      { id: 'overview', label: 'System Overview', icon: <ShieldCheck className="w-4 h-4" /> },
+      { id: 'users', label: 'Users & Storage', icon: <Users className="w-4 h-4" /> },
+      { id: 'activity', label: 'Security Audit Logs', icon: <Activity className="w-4 h-4" /> },
+      { id: 'transactions', label: 'Payment Oversight', icon: <CreditCard className="w-4 h-4" /> },
+    ];
+
+    return (
+      <>
+        {isMobileOpen && (
+          <div
+            onClick={onCloseMobile}
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40 lg:hidden"
+          />
+        )}
+
+        <aside
+          className={`fixed lg:sticky top-0 left-0 h-screen w-64 bg-slate-950 text-slate-200 border-r border-slate-800 z-50 flex flex-col transition-transform duration-200 ease-in-out lg:translate-x-0 ${
+            isMobileOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          {/* Admin Brand Header */}
+          <div className="p-5 border-b border-slate-800/90 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex items-center justify-center shadow-md shadow-indigo-950/60">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-base font-bold text-white tracking-tight block">VaultHub</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300 block -mt-0.5">
+                  Administrator Portal
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Admin Navigation */}
+          <div className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
+            <div>
+              <div className="px-3 pb-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                System Oversight
+              </div>
+              <div className="space-y-1">
+                {adminNavItems.map((item) => {
+                  const isActive = currentView === 'admin' && adminTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectView('admin');
+                        onSelectAdminTab?.(item.id);
+                        onCloseMobile();
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-indigo-600 text-white font-semibold shadow-sm shadow-indigo-950/50'
+                          : 'text-slate-300 hover:text-white hover:bg-slate-900'
+                      }`}
+                    >
+                      <span className={isActive ? 'text-white' : 'text-indigo-400'}>{item.icon}</span>
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="px-3 pb-2 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                Account & Security
+              </div>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('profile')}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                    currentView === 'profile'
+                      ? 'bg-indigo-600 text-white font-semibold'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-900'
+                  }`}
+                >
+                  <User className="w-4 h-4 text-slate-400" />
+                  <span>Admin Profile</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenSecurity();
+                    onCloseMobile();
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900 transition-all cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Lock className="w-4 h-4 text-emerald-400" />
+                    <span>Security Standards</span>
+                  </div>
+                  <span className="text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/20 font-semibold px-1.5 py-0.5 rounded">
+                    AES-256
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom RBAC Privacy Badge & Sign Out */}
+          <div className="p-4 border-t border-slate-800 space-y-3 bg-slate-900/60">
+            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-300">
+                <Lock className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Least-Privilege Mode</span>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                Student files remain encrypted and private. Admin access is restricted to oversight only.
+              </p>
+            </div>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMobile();
+                  onLogout();
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-300 hover:text-white hover:bg-rose-600/20 border border-slate-800 hover:border-rose-500/30 rounded-xl transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            )}
+          </div>
+        </aside>
+      </>
+    );
+  }
 
   return (
     <>
