@@ -361,7 +361,7 @@ export function hashPassword(
   npm test
   ```
 * **Expected Result:**
-  - All **17 automated tests** pass across 4 suites (`tests/aes-gcm-tamper.test.ts` and `tests/security-and-xendit.test.ts`).
+  - All **19 automated tests** pass across 5 suites (`tests/aes-gcm-tamper.test.ts` and `tests/security-and-xendit.test.ts`), including AES-256-GCM tampering, PBKDF2-600k, password reset tokens, RBAC admin enforcement, encrypted `.vhbackup` tamper rejection, and all 10 Xendit payment security scenarios.
 
 ---
 
@@ -418,3 +418,27 @@ export function hashPassword(
 * **Expected Result:**
   - Step 2 returns HTTP `403 Forbidden`, keeps the modal open, and displays **"Incorrect password. Account deletion cancelled."**
   - Step 3 verifies the password via `verifyPassword()`, cascade-deletes the user and all associated encrypted documents, sessions, subscriptions, transactions, reset tokens, and logs from PostgreSQL, clears the `sessionid` cookie, and returns to the Login screen.
+
+---
+
+### Test Case 8: RBAC Administrator Portal & Least-Privilege Access Control
+* **Objective:** Prove only environment-provisioned administrators (`role = 'admin'`) can access the Admin Portal and `/api/admin/*` endpoints, while students are blocked with `403 Forbidden` and admins cannot decrypt student files.
+* **Execution:**
+  1. Sign in as a regular **Student** and attempt to call `GET /api/admin/overview/` (e.g., via browser console or DevTools).
+  2. Sign out and sign in using `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+  3. Navigate through **System Overview**, **Users & Storage**, **Security Audit Logs**, and **Payment Oversight**.
+* **Expected Result:**
+  - Step 1 returns HTTP `403 Forbidden` and logs `ADMIN_UNAUTHORIZED_ACCESS` with status `FLAGGED`.
+  - Step 2 opens the dark-themed **Administrator Portal** with student-only upload/folder menus hidden.
+  - Admins can adjust student storage plans, export system-wide audit logs, and view Test Mode transactions, but have **no** endpoint or UI to view or decrypt student documents.
+
+---
+
+### Test Case 9: Encrypted Database Backup & Atomic Restore (`.vhbackup`)
+* **Objective:** Prove administrators can export an AES-256-GCM encrypted, SHA-256 checksummed PostgreSQL backup and safely restore it only with a valid admin password and untampered archive.
+* **Execution:**
+  1. In the **Administrator Portal**, open **Backup & Restore** and click **Download Encrypted Backup (.vhbackup)**.
+  2. Open the downloaded `.vhbackup` file in a text editor to confirm the snapshot is stored as AES-256-GCM `ciphertextBase64` with `ivHex`, `tagHex`, and `checksumSha256`.
+  3. Attempt to restore using an **incorrect admin password** → confirm `403 Forbidden` rejection.
+  4. Modify 1 character inside `ciphertextBase64` in a copy of the `.vhbackup` file and upload it with the **correct admin password** → confirm `400` integrity failure (`FLAGGED` in audit logs).
+  5. Upload the original untampered `.vhbackup` file with the **correct admin password** → confirm atomic restoration and `ADMIN_DB_RESTORE` audit log entry.

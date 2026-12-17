@@ -46,6 +46,9 @@
    | `XENDIT_SECRET_KEY` | *(your Xendit Test Mode secret key `xnd_development_...`)* |
    | `XENDIT_WEBHOOK_TOKEN` | *(your Xendit webhook verification token)* |
    | `RESEND_API_KEY` | *(your Resend API key `re_...`)* |
+   | `ADMIN_EMAIL` | *(your administrator login email, e.g. `admin@vaulthub.edu`)* |
+   | `ADMIN_PASSWORD` | *(strong administrator password, hashed with PBKDF2-600k on startup)* |
+   | `ADMIN_FULL_NAME` *(optional)* | `VaultHub Administrator` |
 
 4. Click **Deploy Web Service**. On startup, VaultHub automatically initializes the 3 subscription plans (`free`, `standard`, `pro`) in Neon.
 5. Verify health by opening `https://<your-render-service>.onrender.com/api/health` → expects `{"status":"ok","service":"vaulthub","database":"postgresql",...}`.
